@@ -1,6 +1,6 @@
 // any-produto-criar: cadastra produto SIMPLES (1 SKU) no Anymarket. Log em anymarket_produto_patch_log.
 // POST {secret, senha, confirmar?, produto:{title, description, category_id, brand_id?, height, width, length, weight, images:[url], characteristics?:[{name,value}],
-//        sku:{partnerId, ean, price, amount, title?}}}   sem confirmar = prévia do payload
+//        sku:{partnerId, ean, price, amount, title?}, kit?:[{idSku, quantity, stockLocalId?=54829}]}}   kit = cria produto tipo KIT com esses componentes; sem confirmar = prévia do payload
 import { Client } from 'https://deno.land/x/postgres@v0.19.3/mod.ts';
 const DB=Deno.env.get('SUPABASE_DB_URL')!;
 const J=(o:any,s=200)=>new Response(JSON.stringify(o),{status:s,headers:{'Content-Type':'application/json'}});
@@ -21,6 +21,12 @@ Deno.serve(async(req)=>{
       priceFactor:1,calculatedPrice:false,definitionPriceScope:'SKU_MARKETPLACE',height:Number(p.height),width:Number(p.width),length:Number(p.length),weight:Number(p.weight),
       images:(p.images||[]).slice(0,10).map((u:string,i:number)=>({url:u,main:i===0,index:i+1})),characteristics:(p.characteristics||[]).map((x:any,i:number)=>({index:i+1,name:x.name,value:String(x.value)})),
       skus:[{title:s.title||p.title,partnerId:String(s.partnerId),ean:s.ean?String(s.ean):undefined,price:Number(s.price),amount:Number(s.amount||0)}]};
+    if(Array.isArray(p.kit)&&p.kit.length){
+      const tot=p.kit.reduce((a:number,k:any)=>a+Number(k.quantity||1),0);
+      payload.type='KIT';
+      payload.kitComponents=p.kit.map((k:any,i:number)=>({idSku:Number(k.idSku),stockLocalId:Number(k.stockLocalId||54829),quantity:Number(k.quantity||1),isMainComponent:i===0,percentage:Math.round(100*Number(k.quantity||1)/tot)}));
+      payload.skus[0].amount=0;
+    }
     if(b.confirmar!==true) return J({preview:payload});
     const r=await fetch(`${base}/products`,{method:'POST',headers:H,body:JSON.stringify(payload)}); const t=await r.text();
     await c.queryObject({text:`INSERT INTO anymarket_produto_patch_log (product_id,antes,patch,http,resposta) VALUES ($1,$2,$3,$4,$5)`,args:['novo:'+s.partnerId,'{}',JSON.stringify({criar:payload.title}),r.status,t.slice(0,400)]});
