@@ -11,6 +11,21 @@ Deno.serve(async(req)=>{
     if(!app||u.searchParams.get('secret')!==app.state_secret) return J({error:'secret'},403);
     const toks=(await c.queryObject`SELECT ml_user_id, nickname, access_token FROM ml_conta_token`).rows as any[];
     const out:any[]=[];
+    if(u.searchParams.get('varredura')){
+      const conta=u.searchParams.get('conta');
+      for(const t of toks){
+        if(conta&&t.nickname!==conta) continue;
+        const H={headers:{Authorization:'Bearer '+t.access_token}};
+        const ids:string[]=[]; let scroll='';
+        for(let i=0;i<60;i++){ const r=await fetch(`https://api.mercadolibre.com/users/${t.ml_user_id}/items/search?status=active&search_type=scan&limit=100${scroll?'&scroll_id='+scroll:''}`,H); if(r.status!==200) break; const j:any=await r.json(); if(!(j.results||[]).length) break; ids.push(...j.results); scroll=j.scroll_id; }
+        const ini=+(u.searchParams.get('ini')||0), fim=+(u.searchParams.get('fim')||99999); ids.sort(); const todos=ids.length; ids.splice(0,ini); ids.splice(fim-ini);
+        const itens:any[]=[]; const falhas:string[]=[];
+        for(let i=0;i<ids.length;i+=20){ let r:any=null; for(let k=0;k<4;k++){ r=await fetch(`https://api.mercadolibre.com/items?ids=${ids.slice(i,i+20).join(',')}&attributes=id,title,price,available_quantity,sold_quantity,attributes,catalog_listing,variations`,H); if(r.status===200) break; await new Promise(z=>setTimeout(z,1500*(k+1))); } if(r.status!==200){ falhas.push(...ids.slice(i,i+20)); continue; } const j:any=await r.json(); for(const x of j){ const b=x.body||{}; const at=(k:string)=>(b.attributes||[]).find((a:any)=>a.id===k)?.value_name??null; itens.push({id:b.id,titulo:b.title,preco:b.price,estoque:b.available_quantity,vendidos:b.sold_quantity,sku:at('SELLER_SKU'),unidades:at('UNITS_PER_PACK'),catalogo:b.catalog_listing,nvar:(b.variations||[]).length}); } }
+        const q=await fetch(`https://api.mercadolibre.com/questions/search?seller_id=${t.ml_user_id}&status=UNANSWERED&api_version=4&limit=50`,H); const qj:any=q.status===200?await q.json():{};
+        out.push({conta:t.nickname,total:todos,lidos:ids.length,falhas,itens,perguntas:(qj.questions||[]).map((x:any)=>({item:x.item_id,data:x.date_created,texto:x.text}))});
+      }
+      return J({out});
+    }
     if(u.searchParams.get('claims')){
       for(const t of toks){
         const H={headers:{Authorization:'Bearer '+t.access_token}};
