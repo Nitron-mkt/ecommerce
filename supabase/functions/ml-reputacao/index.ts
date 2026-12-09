@@ -28,14 +28,18 @@ Deno.serve(async(req)=>{
     }
     if(u.searchParams.get('claims')){
       for(const t of toks){
+        if(u.searchParams.get('conta')&&t.nickname!==u.searchParams.get('conta')) continue;
         const H={headers:{Authorization:'Bearer '+t.access_token}};
         const cs:any[]=[]; let st0:any=null;
-        for(let off=0;off<200;off+=50){ const r=await fetch(`https://api.mercadolibre.com/post-purchase/v1/claims/search?player_role=respondent&player_user_id=${t.ml_user_id}&limit=50&offset=${off}&sort=date_created:desc`,H); st0=r.status; if(r.status!==200){ st0=[r.status,(await r.text()).slice(0,200)]; break;} const j:any=await r.json(); cs.push(...(j.data||[])); if((j.data||[]).length<50) break; }
+        for(let off=0;off<Number(u.searchParams.get('max')||200);off+=50){ const r=await fetch(`https://api.mercadolibre.com/post-purchase/v1/claims/search?player_role=respondent&player_user_id=${t.ml_user_id}&limit=50&offset=${off}&sort=date_created:desc`,H); st0=r.status; if(r.status!==200){ st0=[r.status,(await r.text()).slice(0,200)]; break;} const j:any=await r.json(); cs.push(...(j.data||[])); if((j.data||[]).length<50) break; }
         const rs:Record<string,any>={};
         for(const x of cs){ if(!rs[x.reason_id]){ const r=await fetch(`https://api.mercadolibre.com/post-purchase/v1/claims/reasons/${x.reason_id}`,H); const b:any=r.status===200?await r.json():{}; rs[x.reason_id]=[b.name,b.detail,b.flow].filter(Boolean).join(' | '); } }
-        const desde=u.searchParams.get('desde')||'2026-10-09';
+        const desde=u.searchParams.get('desde')||'2026-10-09'; cs.sort((a:any,b:any)=>a.date_created<b.date_created?1:-1); const cs2=cs.filter((x:any)=>x.date_created>=desde); cs.length=0; cs.push(...cs2);
         const it:Record<string,any>={};
-        for(const x of cs){ if(x.date_created<desde||(x.resource&&x.resource!=='order')) continue; const r=await fetch(`https://api.mercadolibre.com/orders/${x.resource_id}`,H); if(r.status===200){ const o:any=await r.json(); const i=(o.order_items||[])[0]?.item||{}; it[x.id]={item:i.id,titulo:i.title,sku:i.seller_sku}; } }
+        for(const x of cs){ if(x.date_created<desde) continue;
+          let oid=x.resource_id;
+          if(x.resource==='pack'||x.resource==='shipment'){ const p=await fetch(`https://api.mercadolibre.com/${x.resource==='pack'?'packs':'shipments'}/${x.resource_id}`,H); if(p.status===200){ const pj:any=await p.json(); oid=(pj.orders||[])[0]?.id||pj.order_id||oid; } }
+          const r=await fetch(`https://api.mercadolibre.com/orders/${oid}`,H); if(r.status===200){ const o:any=await r.json(); const i=(o.order_items||[])[0]?.item||{}; it[x.id]={item:i.id,titulo:i.title,sku:i.seller_sku,qtd:(o.order_items||[])[0]?.quantity,valor:o.total_amount}; } else it[x.id]={rec:x.resource,erro_ordem:r.status}; }
         out.push({conta:t.nickname,status:st0,claims:cs.map((x:any)=>({id:x.id,data:x.date_created,status:x.status,stage:x.stage,tipo:x.type,reason:x.reason_id,motivo:rs[x.reason_id],order:x.resource_id,resolucao:x.resolution?.reason,...(it[x.id]||{})}))});
       }
       return J({out});
