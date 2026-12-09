@@ -4,3 +4,4 @@ dev.log
 .DS_Store
 *.local
 *.tsbuildinfo
+.capturas
