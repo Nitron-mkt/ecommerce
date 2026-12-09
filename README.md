@@ -8,6 +8,7 @@ Espelho versionado do painel e das Edge Functions do projeto Supabase `bwbeieumx
 |---|---|
 | `painel/cc_live.html` | painel (publicado como v3 em 13/10/2026) |
 | `supabase/functions/*` | Edge Functions alteradas/criadas nesta rodada |
+| `supabase/functions/hub-*` | as 14 funções da cabine `hub/`, copiadas da versão publicada em 09/12/2026 (no `hub-ia` o secret do squad foi trocado por `__REDIGIDO__`) |
 | `supabase/migrations/*` | DDL aplicada via MCP |
 
 ## v3 (13/10/2026)
