@@ -18,3 +18,8 @@ Espelho versionado do painel e das Edge Functions do projeto Supabase `bwbeieumx
 4. **Conflitos** — nova aba ⚠️ (`comando-sku`): anúncios ML com 2+ cores no Anymarket, proposta de preço único e "Alinhar" (via `comando-preco`, todas as ofertas do anúncio). O "Aprovar preço" agora aplica em todas as cores do anúncio por padrão.
    **Manual por SKU / Automático pelo custo**: o produto está em `definitionPriceScope` `SKU`/`COST`; botão converte para `SKU_MARKETPLACE` (PUT /products/{id}), aí o PUT por canal passa a funcionar.
 5. **Shopee status fiel** — `shopee-produtos` v3 busca todos os `item_status` (NORMAL/UNLIST/BANNED/REVIEWING/*_DELETE), estoque e variações (`shopee_modelo`); view `v_shopee_status`; painel mostra o status real da loja (marca "≠ hub" quando diverge do Anymarket) e ignora itens excluídos.
+
+## `hub/` — Mundo D · Commerce Hub (cabine React)
+
+Front React/Vite que opera os marketplaces sobre as funções `hub-*` deste mesmo projeto Supabase.
+Comece por `hub/CLAUDE.md` e `hub/PROJETO-COMPLETO.md`. Rodar: `cd hub && npm install && npm run dev`.
