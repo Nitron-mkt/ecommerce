@@ -5,7 +5,7 @@ const DB=Deno.env.get('SUPABASE_DB_URL')!;
 const OK=new Set(['/api/v2/discount/get_discount_list','/api/v2/discount/get_discount','/api/v2/voucher/get_voucher_list','/api/v2/voucher/get_voucher',
  '/api/v2/shop_flash_sale/get_shop_flash_sale_list','/api/v2/shop_flash_sale/get_shop_flash_sale_items','/api/v2/bundle_deal/get_bundle_deal_list',
  '/api/v2/add_on_deal/get_add_on_deal_list','/api/v2/ads/get_all_cpc_ads_daily_performance','/api/v2/ads/get_product_level_campaign_id_list',
- '/api/v2/ads/get_product_campaign_daily_performance','/api/v2/ads/get_total_balance','/api/v2/ams/get_performance']);
+ '/api/v2/ads/get_product_campaign_daily_performance','/api/v2/ads/get_total_balance','/api/v2/ams/get_performance','/api/v2/sellerchat/get_conversation_list','/api/v2/sellerchat/get_unread_conversation_count']);
 async function hmac(key:string,msg:string){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(key),{name:'HMAC',hash:'SHA-256'},false,['sign']);const s=await crypto.subtle.sign('HMAC',k,new TextEncoder().encode(msg));return Array.from(new Uint8Array(s)).map(b=>b.toString(16).padStart(2,'0')).join('');}
 const J=(o:any,s=200)=>new Response(JSON.stringify(o),{status:s,headers:{'Content-Type':'application/json'}});
 Deno.serve(async(req)=>{
