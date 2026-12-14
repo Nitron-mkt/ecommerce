@@ -1,5 +1,6 @@
 // any-oferta-reenviar: força nova transmissão de ofertas (anúncios) do Anymarket com PUT do próprio conteúdo da oferta.
 // acao:'pausar'|'ativar' muda o status da oferta (PAUSED/ACTIVE); 'excluir' apaga oferta NUNCA publicada (sem idInMarketplace).
+// acao:'mover' troca o anúncio do canal ligado à oferta (PUT com idInMarketplace=it.novo_id; it.fields/it.price opcionais, ex. SHOPEE_ITEM_ID e title do anúncio novo). acao:'desvincular' apaga a oferta JÁ publicada (para mover o vínculo do SKU para outro anúncio); exige desvincular_publicada:true. Pode refletir no canal.
 // POST {secret, senha, confirmar?, acao?, itens:[{sku_id, offer_id, attributes?, price?}]}  price = novo preço da oferta  (até 20 por chamada; sem confirmar = prévia). Log em anymarket_reenvio_log.
 import { Client } from 'https://deno.land/x/postgres@v0.19.3/mod.ts';
 const DB=Deno.env.get('SUPABASE_DB_URL')!;
@@ -24,11 +25,22 @@ Deno.serve(async(req)=>{
       const o=(Array.isArray(arr)?arr:[]).find((x:any)=>String(x.id)===String(it.offer_id));
       if(!o){ out.push({...it,erro:'oferta não encontrada'}); continue; }
       if(b.confirmar!==true){ out.push({...it,acc:o.idAccount,tr:o.transmissionStatus}); continue; }
-      if(b.acao==='excluir'){
-        if(o.idInMarketplace){ out.push({...it,erro:'oferta já publicada (tem idInMarketplace) — não excluo'}); continue; }
+      if(b.acao==='excluir'||b.acao==='desvincular'){
+        if(b.acao==='desvincular'&&b.desvincular_publicada!==true){ out.push({...it,erro:'desvincular exige desvincular_publicada:true'}); continue; }
+        if(b.acao==='excluir'&&o.idInMarketplace){ out.push({...it,erro:'oferta já publicada (tem idInMarketplace) — não excluo'}); continue; }
         const r=await fetch(`${base}/skus/${it.sku_id}/marketplaces/${it.offer_id}`,{method:'DELETE',headers:H}); const t=await r.text();
-        await c.queryObject({text:`INSERT INTO anymarket_reenvio_log (sku_id,offer_id,http,resposta) VALUES ($1,$2,$3,$4)`,args:[String(it.sku_id),String(it.offer_id),r.status,('excluir '+t).slice(0,400)]});
+        await c.queryObject({text:`INSERT INTO anymarket_reenvio_log (sku_id,offer_id,http,resposta) VALUES ($1,$2,$3,$4)`,args:[String(it.sku_id),String(it.offer_id),r.status,(b.acao+' '+(o.idInMarketplace||'')+' '+t).slice(0,400)]});
         out.push({...it,acc:o.idAccount,ok:r.status>=200&&r.status<300,http:r.status,t:t.slice(0,200)}); continue;
+      }
+      if(b.acao==='mover'){
+        if(!it.novo_id){ out.push({...it,erro:'mover exige novo_id'}); continue; }
+        const pm=Number(it.price)>0?Math.round(Number(it.price)*100)/100:null;
+        const bd={price:pm??o.price,discountPrice:pm??o.discountPrice,fields:{...(o.fields||{}),...(it.fields||{})},additionalTime:o.additionalTime||0,idInMarketplace:String(it.novo_id),skuInMarketplace:o.skuInMarketplace};
+        const r=await fetch(`${base}/skus/${it.sku_id}/marketplaces/${it.offer_id}`,{method:'PUT',headers:H,body:JSON.stringify(bd)}); const t=await r.text();
+        let novo=null; try{novo=JSON.parse(t).idInMarketplace;}catch{}
+        await c.queryObject({text:`INSERT INTO anymarket_reenvio_log (sku_id,offer_id,http,resposta) VALUES ($1,$2,$3,$4)`,args:[String(it.sku_id),String(it.offer_id),r.status,('mover '+o.idInMarketplace+'->'+it.novo_id+' '+t).slice(0,400)]});
+        let fx=null,px=null; try{const jj=JSON.parse(t);fx=jj.fields;px=jj.price;}catch{}
+        out.push({...it,acc:o.idAccount,http:r.status,antes:o.idInMarketplace,agora:novo,preco:px,fields:fx,t:r.status>=300?t.slice(0,300):undefined}); continue;
       }
       if(b.acao==='pausar'||b.acao==='ativar'){
         const st=b.acao==='pausar'?'PAUSED':'ACTIVE'; const tent:any[]=[];
