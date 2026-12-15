@@ -46,6 +46,24 @@ export const api = {
     if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status })
     return j
   },
+  // menor preço de outros vendedores no catálogo do ML, ao vivo (só leitura)
+  precosConco: async (ids: string[]) => {
+    const r = await fetch('https://bwbeieumxcuomtrvlqxs.supabase.co/functions/v1/hub-precos?r=conco', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-hub-key': getKey() }, body: JSON.stringify({ ids }),
+    })
+    const j = await r.json().catch(() => ({ error: 'resposta inválida' }))
+    if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status })
+    return j
+  },
+  // sem confirmar = prévia (nada muda); confirmar=true grava no Anymarket. Devolve o JSON mesmo em 4xx (prévia de confirmação extra).
+  precoAplicar: async (payload: { plataforma: string; loja: string; listing_id: string; referencia?: string; preco: number; confirmar?: boolean; forcar?: boolean }) => {
+    const r = await fetch('https://bwbeieumxcuomtrvlqxs.supabase.co/functions/v1/hub-precos?r=preco_aplicar', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-hub-key': getKey() }, body: JSON.stringify(payload),
+    })
+    const j = await r.json().catch(() => ({ error: 'resposta inválida' }))
+    if (!r.ok && r.status !== 409) throw Object.assign(new Error(j.msg || j.error || `HTTP ${r.status}`), { status: r.status })
+    return j
+  },
   intelPanorama: async () => {
     const r = await fetch('https://bwbeieumxcuomtrvlqxs.supabase.co/functions/v1/hub-intel?r=panorama', { headers: { 'x-hub-key': getKey() } })
     const j = await r.json().catch(() => ({ error: 'resposta inválida' }))
