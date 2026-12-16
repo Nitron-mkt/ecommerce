@@ -106,7 +106,7 @@ export function Precificacao() {
         <Info size={16} className="mt-0.5 shrink-0 text-emerald-300" />
         <div className="space-y-1 text-xs text-slate-300">
           <div><b className="text-emerald-200">Margem com a taxa real de cada canal.</b> <b>ML</b> = taxa realizada por referência (frete só se grátis ≥ R$79); <b>Shopee</b> = <b>20% + taxa fixa por faixa</b>; <b>TikTok</b> = 10/6% + PTE. Imposto: Mundo UD 8% (Simples) · Nitron 27,25% (Lucro Real). Kits ficam de fora. {rs.tiktok === 0 && <span className="text-amber-200">⚠️ os anúncios do TikTok estão sem custo casado — ligar o custo deles pra entrarem no cálculo.</span>}</div>
-          <div><b className="text-emerald-200">Sugestão:</b> fica logo abaixo do menor concorrente (terminando em ,90), mas nunca abaixo do preço que dá <b>10% de margem</b>; sem concorrente, leva a margem a <b>20%</b>. Concorrente = catálogo do ML ao vivo, concorrentes mapeados e o preço que ganha o Buy Box. <span className="text-amber-200">Shopee ainda sem concorrência (coletor sem credencial).</span></div>
+          <div><b className="text-emerald-200">Sugestão:</b> fica logo abaixo do menor concorrente (terminando em ,90), mas nunca abaixo do preço que dá <b>10% de margem</b>; sem concorrente, leva a margem a <b>20%</b>. Concorrente = vencedor do catálogo do ML ao vivo e concorrentes mapeados. <span className="text-amber-200">Shopee ainda sem concorrência (coletor sem credencial).</span></div>
           <div><b className="text-emerald-200">Editar:</b> digite o novo preço (a margem recalcula na hora) e clique em <b>Aplicar</b>: abre a prévia com as ofertas do Anymarket que vão mudar; só grava depois de <b>Confirmar</b>.</div>
         </div>
       </Card>
@@ -186,8 +186,9 @@ export function Precificacao() {
                             {conco.link && <a href={conco.link} target="_blank" rel="noreferrer" className="ml-1 inline-block align-middle text-slate-500 hover:text-white" title="Abrir anúncio do concorrente"><ExternalLink size={12} /></a>}
                           </div>
                           <div className="text-[10px] text-slate-500">{conco.fonte}</div>
+                          {live[it.listing_id]?.status === 'winning' && <div className="text-[10px] text-emerald-400">você vence o catálogo</div>}
                         </div>
-                      ) : <span className="text-xs text-slate-600">{it.plataforma === 'Shopee' ? 'sem dado (Shopee)' : 'sem dado'}</span>}
+                      ) : live[it.listing_id]?.status === 'winning' ? <span className="text-xs text-emerald-400">você vence o catálogo</span> : <span className="text-xs text-slate-600">{it.plataforma === 'Shopee' ? 'sem dado (Shopee)' : 'sem dado'}</span>}
                     </td>
                     <td className="max-w-[190px] px-3 py-2.5 text-right">
                       {sug ? (

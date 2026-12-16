@@ -52,9 +52,10 @@ export type Conco = { preco: number; fonte: string; link?: string | null } | nul
 /** menor preço de concorrente conhecido para a linha */
 export function concoMin(it: any, live?: any): Conco {
   const c: { preco: number; fonte: string; link?: string | null }[] = []
-  if (live?.min > 0) c.push({ preco: Number(live.min), fonte: `catálogo ML ao vivo · ${live.n} vendedor${live.n === 1 ? '' : 'es'}`, link: live.item ? `https://produto.mercadolivre.com.br/${String(live.item).replace(/^MLB/, 'MLB-')}` : null })
+  if (live?.min > 0) c.push({ preco: Number(live.min), fonte: live.n ? `catálogo ML ao vivo · ${live.n} vendedor${live.n === 1 ? '' : 'es'}` : 'vencedor do catálogo ML (ao vivo)', link: live.item ? `https://produto.mercadolivre.com.br/${String(live.item).replace(/^MLB/, 'MLB-')}` : null })
   for (const k of ['conco1', 'conco2', 'conco3']) if (Number(it[k]) > 0) c.push({ preco: Number(it[k]), fonte: 'concorrente mapeado' })
-  if (it.ptw_status === 'listed' && it.ptw_ganhando === false && Number(it.ptw_preco) > 0) c.push({ preco: Number(it.ptw_preco), fonte: 'preço que ganha o Buy Box' })
+  // 'preço que ganha' guardado: só sem dado ao vivo e se for plausível (o ML às vezes devolve valores irreais, ex. R$ 1,70)
+  if (!live?.status && it.ptw_status === 'listed' && it.ptw_ganhando === false && Number(it.ptw_preco) >= 0.5 * Number(it.preco_atual)) c.push({ preco: Number(it.ptw_preco), fonte: 'preço que ganha o Buy Box' })
   if (!c.length) return null
   c.sort((a, b) => a.preco - b.preco)
   return c[0]

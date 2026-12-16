@@ -1,7 +1,7 @@
 // hub-precos v4: margem REAL por canal + concorrencia + edicao de preco via Anymarket. Auth x-hub-key.
 // ?r=precificacao         GET  lista (igual a v3) + parametros de taxa por linha (o front recalcula a margem a qualquer preco),
 //                              concorrencia guardada (conco1-3, Buy Box) e quantas ofertas do Anymarket a linha alcanca.
-// ?r=conco                POST {ids:[MLB...]} -> menor preco de OUTROS vendedores no catalogo do ML, ao vivo (so leitura).
+// ?r=conco                POST {ids:[MLB...]} -> vencedor do catalogo ML (price_to_win v2, token da propria loja), ao vivo (so leitura).
 // ?r=preco_aplicar        POST {plataforma,loja,listing_id,referencia,preco,confirmar?,forcar?}
 //                              sem confirmar = PREVIA (nada muda). Com confirmar = PUT /skus/marketplaces/prices no Anymarket
 //                              (mesmo caminho do comando-preco), log em anymarket_preco_log (origem 'cabine').
@@ -119,31 +119,26 @@ Deno.serve(async(req)=>{
     }
 
     if(r==='conco' && req.method==='POST'){
-      const ids:string[]=(Array.isArray(body.ids)?body.ids:[]).map(String).filter((s:string)=>/^MLB\d+$/.test(s)).slice(0,60);
+      // so leitura: price_to_win v2 com o token da PROPRIA loja (mesmo caminho do hub-conco). Devolve o vencedor do catalogo quando nao somos nos.
+      const ids:string[]=[...new Set((Array.isArray(body.ids)?body.ids:[]).map(String).filter((s:string)=>/^MLB\d+$/.test(s)))].slice(0,60) as string[];
       if(!ids.length) return J({itens:{}});
-      const contas=(await c.queryObject`SELECT ml_user_id::text uid, access_token FROM ml_conta_token WHERE access_token IS NOT NULL`).rows as any[];
-      if(!contas.length) return J({error:'sem_token_ml'},500);
-      const nossos=new Set(contas.map(x=>String(x.uid))); const tok=contas[0].access_token;
-      const g=async(u:string)=>{ try{ const rr=await fetch(u,{headers:{Authorization:'Bearer '+tok}}); return rr.ok?await rr.json():{ERR:rr.status}; }catch(e){ return {ERR:String(e).slice(0,40)}; } };
-      // 1) catalogo de cada anuncio
-      const cat:Record<string,string|null>={};
-      for(let i=0;i<ids.length;i+=20){
-        const lote=ids.slice(i,i+20);
-        const mg=await g('https://api.mercadolibre.com/items?ids='+lote.join(',')+'&attributes=id,catalog_product_id');
-        if(Array.isArray(mg)) for(const e of mg){ if(e?.code===200&&e.body) cat[e.body.id]=e.body.catalog_product_id||null; }
-      }
-      // 2) vendedores no catalogo (menor preco de quem nao e nosso)
-      const cps=[...new Set(Object.values(cat).filter(Boolean))] as string[];
-      const porCp:Record<string,any>={};
-      await Promise.all(cps.map(async cp=>{
-        const d=await g(`https://api.mercadolibre.com/products/${cp}/items?limit=30`);
-        if(d?.ERR){ porCp[cp]={erro:d.ERR}; return; }
-        const outros=(d.results||[]).filter((x:any)=>!nossos.has(String(x.seller_id))&&Number(x.price)>0);
-        outros.sort((a:any,b:any)=>Number(a.price)-Number(b.price));
-        porCp[cp]={ min:outros[0]?Number(outros[0].price):null, n:outros.length, item:outros[0]?.item_id||null };
-      }));
-      const itens:Record<string,any>={};
-      for(const id of ids){ const cp=cat[id]; itens[id]= cp ? { catalogo:cp, ...(porCp[cp]||{}) } : { catalogo:null }; }
+      const toks:Record<string,string>={}; const nossos=new Set<string>();
+      for(const t of (await c.queryObject`SELECT loja, ml_user_id::text uid, access_token FROM ml_conta_token WHERE access_token IS NOT NULL`).rows as any[]){ toks[t.loja]=t.access_token; nossos.add(String(t.uid)); }
+      const lojaDe:Record<string,string>={};
+      for(const x of (await c.queryObject({text:`SELECT DISTINCT ON (listing_id) listing_id, loja FROM anuncio_proprio WHERE plataforma='ML' AND listing_id = ANY($1)`,args:[ids]})).rows as any[]) lojaDe[x.listing_id]=x.loja;
+      const itens:Record<string,any>={}; const fila=[...ids];
+      const trab=async()=>{ while(fila.length){ const id=fila.shift()!; const tok=toks[lojaDe[id]];
+        if(!tok){ itens[id]={erro:'sem_token_loja'}; continue; }
+        try{
+          const rr=await fetch(`https://api.mercadolibre.com/items/${id}/price_to_win?version=v2`,{headers:{Authorization:'Bearer '+tok}});
+          if(!rr.ok){ itens[id]={erro:rr.status}; continue; }
+          const d:any=await rr.json(); const w=d.winner||null;
+          const deOutro = w && w.item_id && w.item_id!==id && !(w.seller_id!=null && nossos.has(String(w.seller_id)));
+          itens[id]={ status:d.status||null, ptw:Number(d.price_to_win)||null, atual:Number(d.current_price)||null,
+            min: deOutro&&Number(w.price)>0?Number(w.price):null, item: deOutro?w.item_id:null, n:null, catalogo:d.catalog_product_id||null };
+        }catch(e){ itens[id]={erro:String(e).slice(0,40)}; }
+      } };
+      await Promise.all(Array.from({length:6},trab));
       return J({em:new Date().toISOString(), itens});
     }
 
@@ -154,6 +149,7 @@ Deno.serve(async(req)=>{
       if(!(preco>0)) return J({error:'preco_invalido'},400);
       const base=(await c.queryObject({text:BASE+` SELECT plataforma, loja, referencia, listing_id, titulo, p preco_atual, custo, imp, emb, ml_fee, frete FROM m
         WHERE plataforma=$1 AND loja=$2 AND listing_id=$3 LIMIT 1`,args:[plataforma,loja,listing_id]})).rows[0] as any;
+      if(!base) return J({error:'linha_nao_encontrada', msg:'Nao achei esse anuncio na precificacao (confira loja/canal); por seguranca o preco nao e gravado.'},404);
       const ofs=await ofertasDa(c,plataforma,loja,listing_id,referencia||base?.referencia||null);
       if(!ofs.length) return J({error:'sem_oferta_anymarket', msg:'Este anuncio nao tem oferta correspondente no Anymarket, por isso o preco nao pode ser gravado por aqui.'},404);
       const atual=base?Number(base.preco_atual):null;
