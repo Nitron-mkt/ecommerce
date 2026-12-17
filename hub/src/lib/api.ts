@@ -145,6 +145,12 @@ export const api = {
     if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status })
     return j
   },
+  conteudoCanal: async (mk: 'ML' | 'Shopee' | 'TikTok') => {
+    const r = await fetch(`https://bwbeieumxcuomtrvlqxs.supabase.co/functions/v1/hub-conteudo?r=canal&mk=${mk}`, { headers: { 'x-hub-key': getKey() } })
+    const j = await r.json().catch(() => ({ error: 'resposta inválida' }))
+    if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status })
+    return j
+  },
   conteudoFotos: async (ref: string) => {
     const r = await fetch(`https://bwbeieumxcuomtrvlqxs.supabase.co/functions/v1/hub-conteudo?r=fotos&ref=${encodeURIComponent(ref)}`, { headers: { 'x-hub-key': getKey() } })
     return r.json().catch(() => ({ error: 'resposta inválida' }))
