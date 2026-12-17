@@ -1,5 +1,6 @@
 // any-juntar v1: junta no produto ANTIGO (com variação) o SKU que a importação criou como produto NOVO.
 // POST {secret,senha,acao:'juntar',novo,antigo,ref,confirmar:true} → renomeia o SKU do produto novo (ref_juntado, sem EAN, estoque 0), cria o SKU no produto antigo e inativa o novo (desfaz se falhar)
+// POST {secret,senha,acao:'criar_sku',antigo,ref,ean,title,cor,preco,estoque?,confirmar} → cria um SKU (variação nova) no produto existente; sem confirmar = prévia
 // GET  ?secret=…&acao=ver&novo=<productId>&antigo=<productId>&ref=<partnerId>   → leitura: os 2 produtos, os SKUs e os anúncios do SKU
 async function sha(x:string){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(x));return [...new Uint8Array(b)].map(v=>v.toString(16).padStart(2,'0')).join('');}
 import { Client } from 'https://deno.land/x/postgres@v0.19.3/mod.ts';
@@ -50,6 +51,20 @@ Deno.serve(async(req)=>{
       else log.inativar={pulado:'ainda há SKU no produto novo: '+resto.map((x:any)=>x.partnerId).join(', ')};
       const depois=await get(`/products/${antigo}`);
       return J({ok:true,log,antigo_agora:(depois.j?.skus||[]).map((x:any)=>({partnerId:x.partnerId,cor:(x.variations||[]).map((v:any)=>v.description).join('/'),amount:x.amount,price:x.price}))});
+    }
+    if(acao==='criar_sku'){   // cria um SKU (variação nova) num produto existente: {senha, antigo, ref, ean, title, cor, preco, estoque?, confirmar}
+      const conf=(await c.queryObject`SELECT senha_hash FROM comando_config WHERE id=1`).rows[0] as any;
+      if(conf?.senha_hash){ if(!body.senha) return J({error:'senha exigida'},401); if(await sha(String(body.senha))!==conf.senha_hash) return J({error:'senha incorreta'},401); }
+      const antigo=String(body.antigo), ref=String(body.ref||'');
+      if(!ref||!body.title||!body.cor||!(Number(body.preco)>0)) return J({error:'faltam ref, title, cor ou preco'},400);
+      const pa=await get(`/products/${antigo}`); if(!pa.j) return J({error:'produto não encontrado',http:pa.http},404);
+      if((pa.j.skus||[]).some((x:any)=>x.partnerId===ref)) return J({error:'SKU já está no produto'},409);
+      const irmao=(pa.j.skus||[]).find((x:any)=>(x.variations||[]).some((v:any)=>v?.type?.name));
+      const tipo=irmao?(irmao.variations||[]).find((v:any)=>v?.type?.name).type.name:'Cor';
+      const novoSku:any={title:String(body.title),partnerId:ref,ean:body.ean?String(body.ean):null,price:Number(body.preco),amount:Number(body.estoque)||0,additionalTime:irmao?.additionalTime||0,variations:{[tipo]:String(body.cor)}};
+      if(body.confirmar!==true) return J({modo:'previa',criar:novoSku,produto_tem:(pa.j.skus||[]).map((x:any)=>({partnerId:x.partnerId,variations:x.variations}))});
+      const r=await fetch(base+`/products/${antigo}/skus`,{method:'POST',headers:H,body:JSON.stringify(novoSku)}); const t=await r.text(); let j:any=null; try{j=JSON.parse(t);}catch{}
+      return J({ok:r.status>=200&&r.status<300,http:r.status,sku_id:j?.id,resposta:j?undefined:t.slice(0,400),erro:j&&r.status>=300?j:undefined});
     }
     return J({error:'acao inválida'},400);
   }catch(e){ return J({error:String(e).slice(0,400)},500); } finally{ await c.end(); }
