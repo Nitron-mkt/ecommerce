@@ -18,12 +18,12 @@ const mColor = (m: number | null | undefined) => m == null ? 'text-slate-500' : 
 const fmtM = (m: number | null | undefined) => m == null ? '—' : `${(Math.round(m * 10) / 10).toLocaleString('pt-BR')}%`
 const lerPreco = (s: string) => { const v = Number(String(s).replace(/[^\d,.]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')); return isFinite(v) && v > 0 ? Math.round(v * 100) / 100 : null }
 
-export function Precificacao() {
-  const [loja, setLoja] = useState('todas')
-  const [sit, setSit] = useState('prejuizo')
-  const [canal, setCanal] = useState('todos')
-  const [q, setQ] = useState('')
-  const [busca, setBusca] = useState('')
+export function Precificacao({ inicial }: { inicial?: any } = {}) {
+  const [loja, setLoja] = useState(inicial?.loja || 'todas')
+  const [sit, setSit] = useState(inicial?.sit || 'prejuizo')
+  const [canal, setCanal] = useState(inicial?.canal || 'todos')
+  const [q, setQ] = useState(inicial?.q || '')
+  const [busca, setBusca] = useState(inicial?.q || '')
   const [offset, setOffset] = useState(0)
   const [d, setD] = useState<any>(null)
   const [loading, setLoading] = useState(true)

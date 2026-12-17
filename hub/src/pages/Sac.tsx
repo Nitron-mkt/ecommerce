@@ -19,9 +19,9 @@ function draft(p: any) {
   return `Olá! Obrigado pelo contato. ${corpo}Qualquer outra dúvida, estou à disposição. 😊`
 }
 
-export function Sac() {
-  const [aba, setAba] = useState('perguntas')
-  const [loja, setLoja] = useState('todas')
+export function Sac({ inicial }: { inicial?: any } = {}) {
+  const [aba, setAba] = useState(inicial?.aba || 'perguntas')
+  const [loja, setLoja] = useState(inicial?.loja || 'todas')
   const [d, setD] = useState<any>(null)
   const [loading, setLoading] = useState(true)
   const [err, setErr] = useState('')

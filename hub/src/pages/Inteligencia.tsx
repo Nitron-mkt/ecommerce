@@ -13,7 +13,23 @@ const LVL: Record<string, string> = { '5_green': '#22c55e', '4_light_green': '#8
 const stTone: Record<string, string> = { pendente: 'amber', aprovada: 'green', executada: 'green', dispensada: 'slate' }
 const causaCor: Record<string, string> = { 'Expectativa / arrependimento': '#6474ff', 'Diferente do anúncio': '#f59e0b', 'Avaria no transporte': '#38bdf8', 'Entrega (não recebido)': '#f43f5e', 'Qualidade / defeito': '#f43f5e', 'Outros': '#64748b' }
 
-export function Inteligencia() {
+// para onde cada alerta do radar leva: a tela e o filtro onde o problema se resolve
+function destino(a: any): { tab?: string; p?: any; url?: string; secao?: string; rot: string; extra?: { tab: string; p: any; rot: string } } {
+  const lj = /^(Nitron|Mundo UD)\s*:/i.exec(a.titulo || '')?.[1]
+  const loja = lj ? (lj.toLowerCase() === 'nitron' ? 'Nitron' : 'Mundo UD') : 'todas'
+  const origem = a.titulo
+  const t = String(a.titulo || '').toLowerCase()
+  if (a.cat === 'sac') return { tab: 'sac', p: { aba: 'perguntas', loja, origem }, rot: 'Responder perguntas' }
+  if (a.cat === 'reputacao') return { secao: 'sec-reclamacoes', rot: 'Ver as causas (60 dias)', extra: { tab: 'sac', p: { aba: 'reclamacoes', loja, origem }, rot: 'Reclamações abertas' } }
+  if (a.cat === 'margem') return { tab: 'precificacao', p: { sit: 'prejuizo', origem }, rot: 'Corrigir preços' }
+  if (a.cat === 'concorrencia') return { tab: 'precificacao', p: { sit: 'todos', canal: 'ML', origem }, rot: 'Ver concorrente e preço' }
+  if (a.cat === 'estoque') return { tab: 'logistica', p: { sit: 'ruptura', origem }, rot: 'Ver o que repor' }
+  if (a.cat === 'logistica' && t.includes('atrasad')) return { url: 'https://www.mercadolivre.com.br/vendas/omni/lista', rot: 'Abrir vendas no ML ↗' }
+  if (a.aba && a.aba !== 'inteligencia') return { tab: a.aba, p: { origem }, rot: 'Resolver' }
+  return { rot: 'Ver detalhes' }
+}
+
+export function Inteligencia({ ir }: { ir?: (t: any, p: any) => void } = {}) {
   const [d, setD] = useState<any>(null)
   const [err, setErr] = useState('')
   const [rec, setRec] = useState<any>(null)
@@ -112,12 +128,20 @@ export function Inteligencia() {
           <div className="grid gap-2 sm:grid-cols-2">
             {radar.alertas.map((a: any, i: number) => {
               const sevC = a.sev === 'alto' ? '#f43f5e' : a.sev === 'medio' ? '#f59e0b' : '#64748b'
+              const dst = destino(a)
+              const clicar = () => { if (dst.url) window.open(dst.url, '_blank', 'noopener'); else if (dst.secao) { document.getElementById(dst.secao)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); if (!rec && !recLoad) carregarReclam() } else if (dst.tab && ir) ir(dst.tab, dst.p); }
               return (
-                <div key={i} className="flex items-start gap-3 rounded-xl border p-3" style={{ borderColor: sevC + '44', background: sevC + '0f' }}>
+                <button key={i} onClick={clicar} disabled={!dst.url && !dst.tab && !dst.secao} title={dst.url ? 'Abre o Mercado Livre em outra aba (a cabine ainda não lista os envios)' : undefined}
+                  className="group flex items-start gap-3 rounded-xl border p-3 text-left transition hover:brightness-125 disabled:cursor-default" style={{ borderColor: sevC + '44', background: sevC + '0f' }}>
                   <div className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg" style={{ background: sevC + '22', color: sevC }}><AlertTriangle size={14} /></div>
-                  <div className="min-w-0 flex-1"><div className="text-sm font-semibold text-slate-100">{a.titulo}</div><div className="text-[12px] text-slate-400">{a.detalhe}</div></div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-semibold text-slate-100">{a.titulo}</div>
+                    <div className="text-[12px] text-slate-400">{a.detalhe}</div>
+                    {(dst.url || dst.tab || dst.secao) && <div className="mt-1.5 flex flex-wrap gap-1.5"><span className="inline-flex items-center gap-1 rounded-md bg-white/10 px-2 py-0.5 text-[12px] font-semibold text-white group-hover:bg-white/20">{dst.rot}{!dst.url && (dst.secao ? ' ↓' : ' →')}</span>
+                      {dst.extra && <span role="button" onClick={(e) => { e.stopPropagation(); ir && ir(dst.extra!.tab, dst.extra!.p) }} className="inline-flex items-center rounded-md px-2 py-0.5 text-[12px] font-semibold text-slate-300 ring-1 ring-white/15 hover:bg-white/10 hover:text-white">{dst.extra.rot} →</span>}</div>}
+                  </div>
                   <Badge tone={a.sev === 'alto' ? 'red' : 'amber'}>{a.cat}</Badge>
-                </div>
+                </button>
               )
             })}
           </div>
@@ -276,13 +300,14 @@ export function Inteligencia() {
           </div>
           <div className="space-y-1">
             {(conco.lista || []).map((x: any, i: number) => (
-              <div key={i} className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-white/[.03]">
+              <button key={i} onClick={() => ir && ir('precificacao', { sit: 'todos', q: x.referencia || x.titulo, origem: `concorrente mais barato em ${x.titulo}` })} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-white/[.06]">
                 <span className="min-w-0 flex-1 truncate text-sm text-slate-200">{x.titulo}</span>
                 {x.classe && x.classe !== '-' && <Badge tone="slate">{x.classe}</Badge>}
                 <span className="shrink-0 text-xs text-slate-400">nós {brl(Number(x.p))}</span>
                 <span className="shrink-0 text-xs text-emerald-300">rival {brl(Number(x.mc))}</span>
                 <span className="shrink-0 text-xs font-bold text-rose-400">+{brl(Number(x.gap))}</span>
-              </div>
+                <span className="shrink-0 text-xs font-semibold text-brand-300">ajustar preço →</span>
+              </button>
             ))}
           </div>
           <p className="mt-2 text-[11px] text-slate-500">Só {num(conco.resumo?.com_conco)} SKUs têm preço de rival coletado (planilha) — o repricing com taxa real fica na aba Precificação.</p>
@@ -356,14 +381,15 @@ export function Inteligencia() {
           <SectionTitle right={<span className="text-xs text-slate-500">repor / mandar pro Full</span>}><span className="inline-flex items-center gap-1"><Package size={13} className="text-rose-300" /> Risco de ruptura — acelerando com estoque curto</span></SectionTitle>
           <div className="space-y-1">
             {radar.ruptura.map((x: any, i: number) => (
-              <div key={i} className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-white/[.03]">
+              <button key={i} onClick={() => ir && ir('logistica', { sit: x.dias_cob != null && x.dias_cob > 7 ? 'baixo' : 'ruptura', q: x.referencia, origem: `ruptura de ${x.titulo}` })} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-white/[.06]">
                 <span className="min-w-0 flex-1 truncate text-sm text-slate-200">{x.titulo}</span>
                 {x.classe && <Badge tone="slate">{x.classe}</Badge>}
                 <span className="shrink-0 text-xs text-emerald-300">+{num(x.acel)} un/7d</span>
                 <span className="shrink-0 text-xs text-slate-400">gira {x.vpd}/dia</span>
                 <span className="shrink-0 text-xs text-slate-400">estoque {num(x.estoque)}</span>
                 <span className={`shrink-0 text-xs font-bold ${Number(x.dias_cob) <= 3 ? 'text-rose-400' : 'text-amber-400'}`}>{x.dias_cob === null ? '—' : `${x.dias_cob}d cobertura`}</span>
-              </div>
+                <span className="shrink-0 text-xs font-semibold text-brand-300">repor →</span>
+              </button>
             ))}
           </div>
           <p className="mt-2 text-[11px] text-slate-500">SKUs que vendem mais rápido do que o estoque cobre (menos de 15 dias) e ainda estão acelerando. Cobertura em dias = estoque CD ÷ giro.</p>
@@ -431,7 +457,7 @@ export function Inteligencia() {
       </Card>
 
       {/* RECLAMAÇÕES 60d (lazy) */}
-      <Card className="p-5">
+      <div id="sec-reclamacoes" className="scroll-mt-4"><Card className="p-5">
         <div className="flex items-center justify-between">
           <SectionTitle><span className="inline-flex items-center gap-1"><Lightbulb size={13} className="text-brand-300" /> Reclamações 60 dias — o que trava o Buy Box</span></SectionTitle>
           {!rec && <button onClick={carregarReclam} disabled={recLoad} className="btn-ghost">{recLoad ? 'Analisando…' : 'Analisar (60d)'}</button>}
@@ -461,7 +487,7 @@ export function Inteligencia() {
           </div>
         )}
         {!rec && !recLoad && <p className="text-xs text-slate-500">Puxa as reclamações dos últimos 60 dias por causa e produto (leva ~30s). ~85% costuma ser expectativa — o conserto é foto de medida + descrição (aba Produtos).</p>}
-      </Card>
+      </Card></div>
     </div>
   )
 }

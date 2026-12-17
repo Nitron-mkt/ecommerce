@@ -19,10 +19,10 @@ function cobTxt(d: number | null) {
   return `${num(Math.round(d))} dias`
 }
 
-export function Logistica() {
-  const [sit, setSit] = useState('excesso')
-  const [q, setQ] = useState('')
-  const [busca, setBusca] = useState('')
+export function Logistica({ inicial }: { inicial?: any } = {}) {
+  const [sit, setSit] = useState(inicial?.sit || 'excesso')
+  const [q, setQ] = useState(inicial?.q || '')
+  const [busca, setBusca] = useState(inicial?.q || '')
   const [offset, setOffset] = useState(0)
   const [d, setD] = useState<any>(null)
   const [loading, setLoading] = useState(true)
