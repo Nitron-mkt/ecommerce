@@ -151,6 +151,13 @@ export const api = {
     if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status })
     return j
   },
+  vendas: async (de?: string, ate?: string) => {
+    const q = de && ate ? `?de=${de}&ate=${ate}` : ''
+    const r = await fetch(`https://bwbeieumxcuomtrvlqxs.supabase.co/functions/v1/hub-vendas${q}`, { headers: { 'x-hub-key': getKey() } })
+    const j = await r.json().catch(() => ({ error: 'resposta inválida' }))
+    if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status })
+    return j
+  },
   saudeShopee: async () => {
     const r = await fetch('https://bwbeieumxcuomtrvlqxs.supabase.co/functions/v1/hub-conteudo?r=saude_shopee', { headers: { 'x-hub-key': getKey() } })
     const j = await r.json().catch(() => ({ error: 'resposta inválida' }))
