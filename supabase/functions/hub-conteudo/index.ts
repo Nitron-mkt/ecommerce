@@ -1,6 +1,7 @@
 // hub-conteudo: governanca das imagens dos anuncios. READ-ONLY (acao de gerar fica em hub-api/produto_medida).
 // ?r=conteudo -> resumo de cobertura de fotos (foto_ecom_scan) + lacunas priorizadas por venda + imagens geradas (anuncio_imagem_nova)
 // ?r=canal&mk=ML|Shopee|TikTok -> SO LEITURA: vendas 30d x 30d anteriores, video por anuncio, visitas/visualizacoes, tendencias (ML), videos/lives/criadores (TikTok)
+// ?r=saude_shopee -> SO LEITURA: saude de cada conta Shopee (account_health: nota geral, metricas, pontos de penalidade, punicoes) + anuncios ativos
 // ?r=fotos&ref= -> fotos reais (produto_foto_ecom) + imagens geradas pelo motor (anuncio_imagem_nova) p/ preview
 import { Client } from 'https://deno.land/x/postgres@v0.19.3/mod.ts';
 const DB=Deno.env.get('SUPABASE_DB_URL')!;
@@ -126,6 +127,30 @@ Deno.serve(async(req)=>{
         out.top=top;
       }
       return J(out);
+    }
+
+    if(r==='saude_shopee'){ // SO LEITURA: saude das contas Shopee
+      const sh=(await c.queryObject`SELECT t.shop_id::text shop_id, t.loja, t.access_token, a.partner_id, a.partner_key, a.host FROM shopee_conta_token t JOIN shopee_oauth_app a ON a.id=COALESCE((t.raw->>'app')::int, CASE WHEN t.shop_id='704493455' THEN 1 ELSE 2 END) WHERE t.access_token IS NOT NULL ORDER BY t.loja`).rows as any[];
+      const dbg=u.searchParams.get('dbg')==='1';
+      const contas=await Promise.all(sh.map(async(t:any)=>{
+        const host=(t.host||'https://partner.shopeemobile.com').replace(/\/$/,'');
+        const call=async(path:string,extra='')=>{ const ts=Math.floor(Date.now()/1000); const sign=await hmacHex(String(t.partner_key),String(t.partner_id)+path+ts+t.access_token+t.shop_id); try{ const r=await fetch(`${host}${path}?partner_id=${t.partner_id}&timestamp=${ts}&access_token=${t.access_token}&shop_id=${t.shop_id}&sign=${sign}${extra}`); return {http:r.status,d:await r.json().catch(()=>null)}; }catch(e){ return {http:0,d:null}; } };
+        const [perf,pen,info,lista]=await Promise.all([
+          call('/api/v2/account_health/get_shop_performance'),
+          call('/api/v2/account_health/get_shop_penalty'),
+          call('/api/v2/shop/get_shop_info'),
+          call('/api/v2/product/get_item_list','&offset=0&page_size=1&item_status=NORMAL')]);
+        const rp=perf.d?.response||{}; const pp=pen.d?.response||{};
+        const o:any={loja:t.loja, shop_id:t.shop_id, nome:info.d?.shop_name||null, status:info.d?.status||null,
+          ativos:lista.d?.response?.total_count??null,
+          nota:rp.overall_performance?.rating??null, // 1 ruim, 2 precisa melhorar, 3 bom, 4 excelente
+          falhas:rp.overall_performance?{envio:rp.overall_performance.fulfillment_failed??null, anuncios:rp.overall_performance.listing_failed??null, atendimento:rp.overall_performance.custom_service_failed??null}:null,
+          metricas:(rp.metric_list||[]).map((m:any)=>({id:m.metric_id, pai:m.parent_metric_id, tipo:m.metric_type, nome:m.metric_name, atual:m.current_period, anterior:m.last_period, unidade:m.unit, meta:m.target?{valor:m.target.value, comp:m.target.comparator}:null})),
+          pontos:pp.penalty_points||null, punicoes:pp.ongoing_punishment||[], pontos_ok:!pen.d?.error,
+          erro:[perf].map(x=>x.d?.error?`${x.d.error}${x.d.message?': '+x.d.message:''}`:(x.http&&x.http!==200?`http ${x.http}`:'')).filter(Boolean).join(' · ')||null};
+        if(dbg) o.raw={perf:perf.d,pen:pen.d};
+        return o; }));
+      return J({contas});
     }
 
     if(r==='fotos'){

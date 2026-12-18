@@ -12,8 +12,10 @@ const COLORS = ['#6474ff', '#22c55e', '#f59e0b', '#38bdf8', '#f43f5e']
 export function Dashboard({ onPend }: { onPend: (n: number) => void }) {
   const [d, setD] = useState<any>(null)
   const [err, setErr] = useState('')
+  const [sp, setSp] = useState<any>(null)
 
   useEffect(() => {
+    api.saudeShopee().then(setSp).catch((e) => setSp({ error: e.message }))
     api.dashboard().then((r) => { setD(r); onPend(r.pendentes?.n || 0) }).catch((e) => setErr(e.message))
   }, [])
 
@@ -96,6 +98,7 @@ export function Dashboard({ onPend }: { onPend: (n: number) => void }) {
       <div className="grid gap-4 lg:grid-cols-2">
         <Card className="p-5">
           <SectionTitle>Reputação das contas</SectionTitle>
+          <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Mercado Livre</div>
           <div className="space-y-3">
             {(d.reputacao || []).map((r: any) => (
               <div key={r.loja} className="flex items-center gap-3 rounded-xl bg-white/[.03] p-3">
@@ -114,6 +117,7 @@ export function Dashboard({ onPend }: { onPend: (n: number) => void }) {
               </div>
             ))}
           </div>
+          <SaudeShopee d={sp} />
         </Card>
 
         <Card className="p-5">
@@ -142,4 +146,94 @@ function LevelDot({ level }: { level: string | null }) {
   }
   const c = level ? map[level] || '#64748b' : '#64748b'
   return <span className="inline-flex items-center gap-1.5 text-xs text-slate-300"><span className="h-2.5 w-2.5 rounded-full" style={{ background: c }} />{level ? level.replace(/_/g, ' ') : '—'}</span>
+}
+
+// ---- Saúde das contas Shopee (account_health oficial da Shopee) ----
+const NOTA: Record<number, { t: string; tone: string }> = {
+  1: { t: 'Ruim', tone: 'red' }, 2: { t: 'Precisa melhorar', tone: 'amber' }, 3: { t: 'Bom', tone: 'green' }, 4: { t: 'Excelente', tone: 'green' },
+}
+const MET: Record<string, { n: string; dica: string }> = {
+  response_rate: { n: 'Resposta no chat', dica: 'Responda o chat em até 12 h' },
+  saturday_shipment_rate: { n: 'Envio aos sábados', dica: 'Despache pedidos também aos sábados' },
+  avg_preparation_time_ps: { n: 'Tempo de preparo', dica: 'Despache em menos de 1 dia útil' },
+  late_shipment_rate: { n: 'Envio atrasado', dica: 'Despache dentro do prazo' },
+  non_fulfillment_rate: { n: 'Pedidos não cumpridos', dica: 'Evite cancelar por falta de estoque' },
+  cancellation_rate: { n: 'Cancelamentos', dica: 'Mantenha o estoque da Shopee em dia' },
+  return_refund_rate: { n: 'Devoluções', dica: 'Revise fotos e medidas dos anúncios' },
+  shop_rating: { n: 'Nota da loja', dica: 'Peça avaliação e resolva reclamações' },
+  pre_order_listing_rate: { n: 'Anúncios em pré-venda', dica: 'Reduza anúncios com prazo estendido' },
+  severe_listing_violations: { n: 'Violações graves', dica: 'Corrija os anúncios apontados pela Shopee' },
+  other_listing_violations: { n: 'Outras violações', dica: 'Corrija os anúncios apontados pela Shopee' },
+}
+function fmtMet(v: number, u: number) {
+  if (u === 2) return `${String(Math.round(v * 10) / 10).replace('.', ',')}%`
+  if (u === 4) return `${String(Math.round(v * 100) / 100).replace('.', ',')} dia${v === 1 ? '' : 's'}`
+  return String(Math.round(v * 100) / 100).replace('.', ',')
+}
+const COMP: Record<string, string> = { '<': '<', '<=': '≤', '>': '>', '>=': '≥' }
+// metrica que ainda passa mas ja esta a 75%+ do limite maximo
+const perto = (m: any) => (m.meta.comp === '<' || m.meta.comp === '<=') && Number(m.meta.valor) > 0 && Number(m.atual) >= 0.75 * Number(m.meta.valor)
+function passa(v: number, comp: string, alvo: number) {
+  return comp === '<' ? v < alvo : comp === '<=' ? v <= alvo : comp === '>' ? v > alvo : comp === '>=' ? v >= alvo : true
+}
+
+function SaudeShopee({ d }: { d: any }) {
+  return (
+    <div className="mt-5">
+      <div className="mb-2 flex items-center text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+        Shopee
+        <a href="https://seller.shopee.com.br/portal/accounthealth/home" target="_blank" rel="noreferrer" className="ml-auto normal-case tracking-normal text-brand-300 hover:underline">Abrir Saúde da Conta na Shopee ↗</a>
+      </div>
+      {!d && <div className="rounded-xl bg-white/[.03] p-3 text-xs text-slate-400">Consultando a Shopee…</div>}
+      {d?.error && <div className="rounded-xl bg-white/[.03] p-3 text-xs text-rose-300">Não foi possível ler a Shopee: {d.error}</div>}
+      <div className="space-y-3">
+        {(d?.contas || []).map((c: any) => {
+          const mets = (c.metricas || []).filter((m: any) => m.pai === 0 && m.atual != null && m.meta && MET[m.nome])
+            .map((m: any) => ({ ...m, ok: passa(Number(m.atual), m.meta.comp, Number(m.meta.valor)) }))
+          const ruins = mets.filter((m: any) => !m.ok), boas = mets.filter((m: any) => m.ok)
+          const nota = NOTA[c.nota] || null
+          const pts = c.pontos ? Object.values(c.pontos).reduce((a: number, x: any) => a + (Number(x) || 0), 0) as number : null
+          return (
+            <div key={c.shop_id} className="rounded-xl bg-white/[.03] p-3">
+              <div className="flex items-center gap-3">
+                <div className="grid h-9 w-9 place-items-center rounded-lg bg-orange-500/15 text-orange-300"><Star size={16} /></div>
+                <div>
+                  <div className="font-semibold text-white">{c.loja}{c.nome && c.nome !== c.loja && <span className="ml-1.5 text-xs font-normal text-slate-500">{c.nome}</span>}</div>
+                  <div className="text-xs text-slate-400">{c.ativos != null ? `${num(c.ativos)} anúncios ativos` : 'anúncios: sem dados'}{c.status && c.status !== 'NORMAL' && <span className="ml-1 text-rose-300">· loja {c.status}</span>}</div>
+                </div>
+                <div className="ml-auto flex items-center gap-2">
+                  {pts != null && pts > 0 && <Badge tone="red">{pts} pts de penalidade</Badge>}
+                  {(c.punicoes || []).length > 0 && <Badge tone="red">{c.punicoes.length} punição ativa</Badge>}
+                  {nota ? <Badge tone={nota.tone}>{nota.tone === 'amber' && <AlertTriangle size={12} />} {nota.t}</Badge> : <Badge>sem nota</Badge>}
+                </div>
+              </div>
+              {c.erro && <div className="mt-2 text-xs text-rose-300">Shopee respondeu: {c.erro}</div>}
+              {ruins.length > 0 && (
+                <div className="mt-3 space-y-1.5">
+                  {ruins.map((m: any) => (
+                    <div key={m.id} className="flex items-center gap-2 rounded-lg bg-rose-500/[.07] px-2.5 py-1.5 text-xs">
+                      <span className="whitespace-nowrap font-semibold text-rose-300">{MET[m.nome].n}</span>
+                      <span className="whitespace-nowrap font-semibold text-white">{fmtMet(Number(m.atual), m.unidade)}</span>
+                      <span className="whitespace-nowrap text-slate-500">meta {COMP[m.meta.comp] || m.meta.comp} {fmtMet(Number(m.meta.valor), m.unidade)}</span>
+                      <span className="ml-auto truncate text-right text-slate-400" title={MET[m.nome].dica}>{MET[m.nome].dica}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {boas.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {boas.map((m: any) => (
+                    <span key={m.id} title={`meta ${COMP[m.meta.comp] || m.meta.comp} ${fmtMet(Number(m.meta.valor), m.unidade)}`}
+                      className={`rounded-md px-2 py-0.5 text-[11px] ${perto(m) ? 'bg-amber-500/10 text-amber-300' : 'bg-emerald-500/10 text-emerald-300'}`}>
+                      {MET[m.nome].n} {fmtMet(Number(m.atual), m.unidade)}{perto(m) && ` · perto do limite (${COMP[m.meta.comp] || m.meta.comp} ${fmtMet(Number(m.meta.valor), m.unidade)})`}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
 }
