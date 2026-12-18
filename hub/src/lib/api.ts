@@ -164,6 +164,18 @@ export const api = {
     if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status })
     return j
   },
+  acaoExecutar: async (id: string, confirmar: boolean) => {
+    const r = await fetch('https://bwbeieumxcuomtrvlqxs.supabase.co/functions/v1/hub-acao?r=executar', { method: 'POST', headers: { 'x-hub-key': getKey(), 'Content-Type': 'application/json' }, body: JSON.stringify({ id, confirmar }) })
+    const j = await r.json().catch(() => ({ error: 'resposta inválida' }))
+    if (!r.ok) throw Object.assign(new Error(j.msg || j.error || `HTTP ${r.status}`), { status: r.status })
+    return j
+  },
+  acaoDispensarResolvidas: async (confirmar: boolean) => {
+    const r = await fetch('https://bwbeieumxcuomtrvlqxs.supabase.co/functions/v1/hub-acao?r=dispensar_resolvidas', { method: 'POST', headers: { 'x-hub-key': getKey(), 'Content-Type': 'application/json' }, body: JSON.stringify({ confirmar }) })
+    const j = await r.json().catch(() => ({ error: 'resposta inválida' }))
+    if (!r.ok) throw Object.assign(new Error(j.msg || j.error || `HTTP ${r.status}`), { status: r.status })
+    return j
+  },
   acaoSituacao: async () => {
     const r = await fetch('https://bwbeieumxcuomtrvlqxs.supabase.co/functions/v1/hub-acao?r=situacao', { headers: { 'x-hub-key': getKey() } })
     const j = await r.json().catch(() => ({ error: 'resposta inválida' }))

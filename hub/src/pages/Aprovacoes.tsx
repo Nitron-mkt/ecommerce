@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Check, X, Bot, TriangleAlert, Zap, RefreshCw, ChevronRight, ExternalLink, CircleCheck, CircleAlert, Info, Loader2 } from 'lucide-react'
+import { Check, X, Bot, TriangleAlert, Zap, RefreshCw, ChevronRight, ExternalLink, CircleCheck, CircleAlert, Info, Loader2, Send, Sparkles } from 'lucide-react'
 import { api } from '../lib/api'
 import { brl, brlCents, timeAgo } from '../lib/format'
 import { Card, Badge, Spinner } from '../components/ui'
@@ -10,7 +10,9 @@ export function Aprovacoes({ onPend }: { onPend: (n: number) => void }) {
   const [itens, setItens] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState<string | null>(null)
-  const [filtro, setFiltro] = useState<'pendente' | 'todas'>('pendente')
+  const [filtro, setFiltro] = useState<'pendente' | 'aprovada' | 'todas'>('pendente')
+  const [conf, setConf] = useState<any>(null) // modal de confirmação
+  const [aviso, setAviso] = useState<{ tom: 'ok' | 'erro'; t: string } | null>(null)
   const [err, setErr] = useState('')
   const [aberto, setAberto] = useState<any>(null)
   const [sit, setSit] = useState<Record<string, string | null>>({})
@@ -21,7 +23,44 @@ export function Aprovacoes({ onPend }: { onPend: (n: number) => void }) {
       .catch((e) => setErr(e.message)).finally(() => setLoading(false))
   }
   useEffect(load, [filtro])
-  useEffect(() => { api.acaoSituacao().then((r) => setSit(r.situacao || {})).catch(() => {}) }, [])
+  const carregarSit = () => api.acaoSituacao().then((r) => setSit(r.situacao || {})).catch(() => {})
+  useEffect(() => { carregarSit() }, [])
+  useEffect(() => { if (!aviso) return; const t = setTimeout(() => setAviso(null), 7000); return () => clearTimeout(t) }, [aviso])
+
+  // Reenvio de preço/estoque: 1) prévia ao vivo  2) você confirma  3) executa
+  async function pedirReenvio(x: any) {
+    setConf({ tipo: 'reenvio', item: x, carregando: true })
+    try { const p = await api.acaoExecutar(x.id, false); setConf({ tipo: 'reenvio', item: x, previa: p }) }
+    catch (e: any) { setConf({ tipo: 'reenvio', item: x, erro: e.message }) }
+  }
+  async function confirmarReenvio() {
+    const x = conf.item; setConf({ ...conf, executando: true })
+    try {
+      const r = await api.acaoExecutar(x.id, true)
+      if (r.ok) {
+        setItens((xs) => (filtro === 'todas' ? xs.map((y) => (y.id === x.id ? { ...y, status: 'executada' } : y)) : xs.filter((y) => y.id !== x.id)))
+        if (filtro === 'pendente' && x.status === 'pendente') onPend(Math.max(0, itens.length - 1))
+        setAviso({ tom: 'ok', t: `Reenviado: ${x.titulo || x.referencia} · ${brlCents(r.preco)} (promo ${brlCents(r.preco_promocional)})` })
+        setAberto(null)
+      } else setAviso({ tom: 'erro', t: `O Anymarket recusou o reenvio (HTTP ${r.http}). Nada foi alterado.` })
+    } catch (e: any) { setAviso({ tom: 'erro', t: 'Falha no reenvio: ' + e.message }) }
+    setConf(null)
+  }
+  async function pedirDispensaLote() {
+    setConf({ tipo: 'lote', carregando: true })
+    try { const p = await api.acaoDispensarResolvidas(false); setConf({ tipo: 'lote', previa: p }) }
+    catch (e: any) { setConf({ tipo: 'lote', erro: e.message }) }
+  }
+  async function confirmarDispensaLote() {
+    setConf({ ...conf, executando: true })
+    try {
+      const r = await api.acaoDispensarResolvidas(true)
+      setAviso({ tom: 'ok', t: `${r.n} propostas já resolvidas foram dispensadas.` })
+      load(); carregarSit()
+    } catch (e: any) { setAviso({ tom: 'erro', t: 'Falha ao dispensar: ' + e.message }) }
+    setConf(null)
+  }
+  const aprovar = (x: any) => (x.tipo === 'reenviar_preco_estoque' ? pedirReenvio(x) : decidir(x.id, 'aprovar'))
 
   async function decidir(id: string, decisao: 'aprovar' | 'recusar') {
     setBusy(id)
@@ -46,9 +85,9 @@ export function Aprovacoes({ onPend }: { onPend: (n: number) => void }) {
         </div>
         <div className="ml-auto flex items-center gap-2">
           <div className="flex rounded-xl bg-white/5 p-1 text-sm">
-            {(['pendente', 'todas'] as const).map((f) => (
+            {([['pendente', 'Pendentes'], ['aprovada', 'Aprovadas (paradas)'], ['todas', 'Todas']] as const).map(([f, t]) => (
               <button key={f} onClick={() => setFiltro(f)}
-                className={`rounded-lg px-3 py-1.5 font-medium capitalize ${filtro === f ? 'bg-brand-500 text-white' : 'text-slate-300'}`}>{f}</button>
+                className={`rounded-lg px-3 py-1.5 font-medium ${filtro === f ? 'bg-brand-500 text-white' : 'text-slate-300'}`}>{t}</button>
             ))}
           </div>
           <button onClick={load} className="btn-ghost"><RefreshCw size={15} /> Atualizar</button>
@@ -56,18 +95,26 @@ export function Aprovacoes({ onPend }: { onPend: (n: number) => void }) {
       </div>
 
       {filtro === 'pendente' && (
-        <Card className="flex items-center gap-4 p-4">
+        <Card className="flex flex-wrap items-center gap-4 p-4">
           <div className="text-sm text-slate-300"><b className="text-white">{itens.length}</b> propostas aguardando</div>
           <div className="h-5 w-px bg-white/10" />
           <div className="text-sm text-slate-300">Impacto potencial <b className="text-emerald-300">{brl(totalImpacto)}</b></div>
           {nResolvidas > 0 && (<>
             <div className="h-5 w-px bg-white/10" />
             <div className="text-sm text-slate-300"><b className="text-sky-300">{nResolvidas}</b> já voltaram a sincronizar sozinhas</div>
+            <button onClick={pedirDispensaLote} className="btn ml-1 whitespace-nowrap bg-sky-500/15 text-sky-200 hover:bg-sky-500/25"><Sparkles size={15} /> Dispensar as já resolvidas</button>
           </>)}
-          <div className="ml-auto text-xs text-slate-500">Clique numa proposta para ver o que muda</div>
+          <div className="ml-auto hidden text-xs text-slate-500 2xl:block">Clique numa proposta para ver o que muda</div>
         </Card>
       )}
 
+      {filtro === 'aprovada' && (
+        <Card className="flex items-center gap-3 p-4 text-sm text-slate-300">
+          <Info size={16} className="shrink-0 text-amber-300" />
+          Propostas aprovadas que ainda não foram executadas. As de reenvio de preço/estoque podem ser executadas agora pelo botão <b className="text-white">Executar reenvio</b>.
+        </Card>
+      )}
+      {aviso && <div className={`card flex items-center gap-2 p-3 text-sm ${aviso.tom === 'ok' ? 'text-emerald-300' : 'text-rose-300'}`}>{aviso.tom === 'ok' ? <CircleCheck size={16} /> : <CircleAlert size={16} />}{aviso.t}<button onClick={() => setAviso(null)} className="ml-auto text-slate-500 hover:text-white"><X size={14} /></button></div>}
       {err && <div className="card p-4 text-rose-400">Erro: {err}</div>}
       {loading ? <Spinner /> : itens.length === 0 ? (
         <Card className="p-10 text-center text-slate-400">Nada na fila. 🎉</Card>
@@ -96,15 +143,19 @@ export function Aprovacoes({ onPend }: { onPend: (n: number) => void }) {
                 {Number(x.impacto_rs) > 0 && <div className="text-right"><div className="text-[11px] text-slate-500">impacto</div><div className="font-bold text-emerald-300">{brl(x.impacto_rs)}</div></div>}
               </div>
               <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
-                <button disabled={busy === x.id} onClick={() => decidir(x.id, 'aprovar')} className="btn-ok"><Check size={16} /> Aprovar</button>
-                <button disabled={busy === x.id} onClick={() => decidir(x.id, 'recusar')} className="btn-no" title="Dispensar"><X size={16} /></button>
+                {x.status === 'aprovada' && x.tipo === 'reenviar_preco_estoque'
+                  ? <button disabled={busy === x.id} onClick={() => pedirReenvio(x)} className="btn-ok"><Send size={15} /> Executar reenvio</button>
+                  : x.status === 'pendente' && <button disabled={busy === x.id} onClick={() => aprovar(x)} className="btn-ok"><Check size={16} /> Aprovar</button>}
+                {(x.status === 'pendente' || x.status === 'aprovada') && <button disabled={busy === x.id} onClick={() => decidir(x.id, 'recusar')} className="btn-no" title="Dispensar"><X size={16} /></button>}
                 <ChevronRight size={18} className="text-slate-600 transition group-hover:text-brand-300" />
               </div>
             </div>
           ))}
         </div>
       )}
-      {aberto && <Detalhe item={aberto} busy={busy === aberto.id} podeDecidir={aberto.status === 'pendente'} onClose={() => setAberto(null)} onDecidir={(d) => decidir(aberto.id, d)} />}
+      {aberto && <Detalhe item={aberto} busy={busy === aberto.id} podeDecidir={aberto.status === 'pendente' || aberto.status === 'aprovada'} onClose={() => setAberto(null)}
+        onDecidir={(d) => (d === 'aprovar' ? (aberto.tipo === 'reenviar_preco_estoque' ? pedirReenvio(aberto) : decidir(aberto.id, 'aprovar')) : decidir(aberto.id, 'recusar'))} />}
+      {conf && <Confirmar conf={conf} onCancel={() => setConf(null)} onOk={conf.tipo === 'lote' ? confirmarDispensaLote : confirmarReenvio} />}
     </div>
   )
 }
@@ -181,9 +232,11 @@ function Detalhe({ item, busy, podeDecidir, onClose, onDecidir }: { item: any; b
                 <div className="rounded-lg bg-white/[.03] p-2"><div className="text-slate-500">Execução</div><div className="mt-0.5 font-semibold text-white">{ex?.automatica ? 'Automática' : 'Manual'}</div></div>
                 <div className="rounded-lg bg-white/[.03] p-2"><div className="text-slate-500">Reversível?</div><div className="mt-0.5 font-semibold text-emerald-300">{ex?.reversivel ? 'Sim' : 'Não'}</div></div>
               </div>
-              <div className="mt-3 flex gap-2 rounded-xl bg-amber-500/10 p-3 text-xs text-amber-200">
-                <Info size={15} className="mt-0.5 shrink-0" />
-                <span>Aprovar aqui na cabine <b>registra a sua decisão</b> (a proposta vai para "aprovada"). O reenvio em si hoje só é disparado pelo comando "aprovar" no WhatsApp do squad — ele ainda não roda a partir deste botão.</span>
+              <div className="mt-3 flex gap-2 rounded-xl bg-white/[.04] p-3 text-xs text-slate-300">
+                <Info size={15} className="mt-0.5 shrink-0 text-brand-300" />
+                {ex?.pela_cabine
+                  ? <span>Ao clicar em <b className="text-white">{a.status === 'aprovada' ? 'Executar reenvio' : 'Aprovar e reenviar'}</b>, a cabine lê o preço atual no Anymarket e mostra uma prévia. <b className="text-white">Só reenvia depois que você confirmar.</b></span>
+                  : <span>Aprovar <b className="text-white">registra a sua decisão</b> (a proposta vai para "aprovada"); a correção é feita manualmente.</span>}
               </div>
             </Secao>
 
@@ -251,11 +304,57 @@ function Detalhe({ item, busy, podeDecidir, onClose, onDecidir }: { item: any; b
 
         {podeDecidir && (
           <div className="flex gap-2 border-t border-white/10 bg-[#0b0f1c] px-5 py-3">
-            <button disabled={busy} onClick={() => onDecidir('aprovar')} className={`btn-ok flex-1 justify-center ${sa?.codigo === 'resolvido' ? 'opacity-70' : ''}`}><Check size={16} /> Aprovar</button>
+            {(a.status === 'pendente' || ex?.pela_cabine) && (
+              <button disabled={busy} onClick={() => onDecidir('aprovar')} className={`btn-ok flex-1 justify-center ${sa?.codigo === 'resolvido' ? 'opacity-70' : ''}`}>
+                {ex?.pela_cabine ? <><Send size={15} /> {a.status === 'aprovada' ? 'Executar reenvio' : 'Aprovar e reenviar'}</> : <><Check size={16} /> Aprovar</>}
+              </button>
+            )}
             <button disabled={busy} onClick={() => onDecidir('recusar')} className={`flex-1 justify-center ${sa?.codigo === 'resolvido' ? 'btn-ok !bg-sky-600 hover:!bg-sky-500' : 'btn-no'}`}><X size={16} /> Dispensar{sa?.codigo === 'resolvido' ? ' (já resolvido)' : ''}</button>
           </div>
         )}
       </aside>
+    </div>
+  )
+}
+
+// ---- Modal de confirmação (nada grava sem este clique) ----
+function Confirmar({ conf, onCancel, onOk }: { conf: any; onCancel: () => void; onOk: () => void }) {
+  const p = conf.previa
+  const lote = conf.tipo === 'lote'
+  const nada = lote && p && p.n === 0
+  return (
+    <div className="fixed inset-0 z-[60] grid place-items-center p-4">
+      <div className="absolute inset-0 bg-black/70" onClick={conf.executando ? undefined : onCancel} />
+      <div className="relative w-full max-w-md rounded-2xl border border-white/10 bg-[#121829] p-5 shadow-2xl">
+        <h3 className="text-base font-bold text-white">{lote ? 'Dispensar propostas já resolvidas' : 'Confirmar reenvio de preço e estoque'}</h3>
+        {conf.carregando && <div className="mt-4 flex items-center gap-2 text-sm text-slate-400"><Loader2 size={16} className="animate-spin" /> {lote ? 'Contando…' : 'Lendo o preço atual no Anymarket…'}</div>}
+        {conf.erro && <div className="mt-4 rounded-xl bg-rose-500/10 p-3 text-sm text-rose-300">{conf.erro}</div>}
+        {p && lote && (
+          <p className="mt-3 text-sm text-slate-300">{nada ? 'Não há propostas pendentes já resolvidas.' : <>Vou marcar como <b className="text-white">dispensadas</b> as <b className="text-sky-300">{p.n}</b> propostas de reenvio cujo anúncio já voltou a sincronizar (OK no Anymarket). Nenhum anúncio é alterado — só a fila.</>}</p>
+        )}
+        {p && !lote && (
+          <div className="mt-3 space-y-2 text-sm">
+            <div className="font-medium text-white">{conf.item.titulo || conf.item.referencia}</div>
+            <div className="rounded-xl bg-white/[.04] px-3 py-1">
+              <Linha k="Anúncio no Anymarket" v={`#${p.anuncio}`} />
+              <Linha k="Preço que será reenviado" v={brlCents(p.preco)} />
+              <Linha k="Preço promocional" v={brlCents(p.preco_promocional)} />
+              <Linha k="Sincronização agora" v={<span className={String(p.transmissao).toUpperCase() === 'OK' ? 'text-emerald-300' : 'text-rose-300'}>{p.transmissao || '—'}</span>} />
+            </div>
+            <p className="text-xs text-slate-400">São os valores que o anúncio já tem no Anymarket (lidos agora). O preço <b className="text-slate-200">não muda</b>; o reenvio só força uma nova sincronização com o marketplace.</p>
+            {String(p.transmissao).toUpperCase() === 'OK' && <p className="text-xs text-sky-300">Este anúncio já está sincronizando normalmente — o reenvio provavelmente não é necessário.</p>}
+          </div>
+        )}
+        <div className="mt-5 flex justify-end gap-2">
+          <button onClick={onCancel} disabled={conf.executando} className="btn bg-white/5 text-slate-300 hover:bg-white/10">Cancelar</button>
+          {p && !nada && (
+            <button onClick={onOk} disabled={conf.executando} className="btn-ok">
+              {conf.executando ? <Loader2 size={15} className="animate-spin" /> : lote ? <Sparkles size={15} /> : <Send size={15} />}
+              {lote ? `Dispensar ${p.n}` : 'Confirmar reenvio'}
+            </button>
+          )}
+        </div>
+      </div>
     </div>
   )
 }
