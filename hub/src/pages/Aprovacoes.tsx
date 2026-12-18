@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Check, X, Bot, TriangleAlert, Zap, RefreshCw } from 'lucide-react'
+import { Check, X, Bot, TriangleAlert, Zap, RefreshCw, ChevronRight, ExternalLink, CircleCheck, CircleAlert, Info, Loader2 } from 'lucide-react'
 import { api } from '../lib/api'
-import { brl, timeAgo } from '../lib/format'
+import { brl, brlCents, timeAgo } from '../lib/format'
 import { Card, Badge, Spinner } from '../components/ui'
 
 const riscoTone: Record<string, string> = { baixo: 'green', medio: 'amber', médio: 'amber', alto: 'red' }
@@ -12,6 +12,8 @@ export function Aprovacoes({ onPend }: { onPend: (n: number) => void }) {
   const [busy, setBusy] = useState<string | null>(null)
   const [filtro, setFiltro] = useState<'pendente' | 'todas'>('pendente')
   const [err, setErr] = useState('')
+  const [aberto, setAberto] = useState<any>(null)
+  const [sit, setSit] = useState<Record<string, string | null>>({})
 
   function load() {
     setLoading(true)
@@ -19,17 +21,21 @@ export function Aprovacoes({ onPend }: { onPend: (n: number) => void }) {
       .catch((e) => setErr(e.message)).finally(() => setLoading(false))
   }
   useEffect(load, [filtro])
+  useEffect(() => { api.acaoSituacao().then((r) => setSit(r.situacao || {})).catch(() => {}) }, [])
 
   async function decidir(id: string, decisao: 'aprovar' | 'recusar') {
     setBusy(id)
     try {
       await api.decidir(id, decisao)
       setItens((xs) => xs.filter((x) => x.id !== id))
+      setAberto(null)
       if (filtro === 'pendente') onPend(Math.max(0, itens.length - 1))
     } catch (e: any) { alert('Falha: ' + e.message) } finally { setBusy(null) }
   }
 
   const totalImpacto = itens.reduce((s, x) => s + (Number(x.impacto_rs) || 0), 0)
+  const resolvido = (x: any) => x.tipo === 'reenviar_preco_estoque' && sit[x.id] === 'OK'
+  const nResolvidas = itens.filter(resolvido).length
 
   return (
     <div className="space-y-5">
@@ -54,6 +60,11 @@ export function Aprovacoes({ onPend }: { onPend: (n: number) => void }) {
           <div className="text-sm text-slate-300"><b className="text-white">{itens.length}</b> propostas aguardando</div>
           <div className="h-5 w-px bg-white/10" />
           <div className="text-sm text-slate-300">Impacto potencial <b className="text-emerald-300">{brl(totalImpacto)}</b></div>
+          {nResolvidas > 0 && (<>
+            <div className="h-5 w-px bg-white/10" />
+            <div className="text-sm text-slate-300"><b className="text-sky-300">{nResolvidas}</b> já voltaram a sincronizar sozinhas</div>
+          </>)}
+          <div className="ml-auto text-xs text-slate-500">Clique numa proposta para ver o que muda</div>
         </Card>
       )}
 
@@ -63,7 +74,8 @@ export function Aprovacoes({ onPend }: { onPend: (n: number) => void }) {
       ) : (
         <div className="space-y-2.5">
           {itens.map((x) => (
-            <Card key={x.id} className="flex flex-col gap-3 p-4 md:flex-row md:items-center">
+            <div key={x.id} role="button" tabIndex={0} onClick={() => setAberto(x)} onKeyDown={(e) => { if (e.key === 'Enter') setAberto(x) }}
+              className="card group flex cursor-pointer flex-col gap-3 p-4 transition hover:ring-1 hover:ring-brand-500/40 md:flex-row md:items-center">
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge tone="brand"><Bot size={12} /> {x.agente}</Badge>
@@ -71,6 +83,7 @@ export function Aprovacoes({ onPend }: { onPend: (n: number) => void }) {
                   <Badge tone="blue">{x.conta}</Badge>
                   {x.risco && <Badge tone={riscoTone[x.risco] || 'slate'}><TriangleAlert size={12} /> risco {x.risco}</Badge>}
                   {x.auto_exec && <Badge tone="amber"><Zap size={12} /> auto</Badge>}
+                  {resolvido(x) && <Badge tone="blue"><CircleCheck size={12} /> já sincronizou</Badge>}
                   <span className="text-[11px] text-slate-500">há {timeAgo(x.criado_em)}</span>
                 </div>
                 <div className="mt-1.5 truncate text-sm font-semibold text-white">{x.titulo || x.referencia || x.tipo}</div>
@@ -82,14 +95,167 @@ export function Aprovacoes({ onPend }: { onPend: (n: number) => void }) {
               <div className="flex items-center gap-3 md:flex-col md:items-end">
                 {Number(x.impacto_rs) > 0 && <div className="text-right"><div className="text-[11px] text-slate-500">impacto</div><div className="font-bold text-emerald-300">{brl(x.impacto_rs)}</div></div>}
               </div>
-              <div className="flex gap-2">
+              <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
                 <button disabled={busy === x.id} onClick={() => decidir(x.id, 'aprovar')} className="btn-ok"><Check size={16} /> Aprovar</button>
-                <button disabled={busy === x.id} onClick={() => decidir(x.id, 'recusar')} className="btn-no"><X size={16} /></button>
+                <button disabled={busy === x.id} onClick={() => decidir(x.id, 'recusar')} className="btn-no" title="Dispensar"><X size={16} /></button>
+                <ChevronRight size={18} className="text-slate-600 transition group-hover:text-brand-300" />
               </div>
-            </Card>
+            </div>
           ))}
         </div>
       )}
+      {aberto && <Detalhe item={aberto} busy={busy === aberto.id} podeDecidir={aberto.status === 'pendente'} onClose={() => setAberto(null)} onDecidir={(d) => decidir(aberto.id, d)} />}
+    </div>
+  )
+}
+
+// ---- Aba lateral: o que exatamente está sendo aprovado ----
+const MK: Record<string, string> = { MERCADO_LIVRE: 'Mercado Livre', SHOPEE: 'Shopee', TIKTOK_SHOP: 'TikTok Shop', SHOPIFY: 'Shopify' }
+const dt = (s: any) => (s ? new Date(s).toLocaleDateString('pt-BR') : '—')
+const n0 = (v: any) => (v == null ? '—' : Number(v).toLocaleString('pt-BR'))
+const STATUS_ACAO: Record<string, string> = { pendente: 'Pendente', aprovada: 'Aprovada', dispensada: 'Dispensada', executada: 'Executada', encaminhada: 'Encaminhada' }
+
+function Linha({ k, v }: { k: string; v: any }) {
+  return <div className="flex items-start justify-between gap-4 py-1.5 text-sm"><span className="text-slate-400">{k}</span><span className="text-right font-medium text-white">{v}</span></div>
+}
+function Secao({ t, children }: { t: string; children: any }) {
+  return <div className="border-t border-white/5 px-5 py-4"><div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">{t}</div>{children}</div>
+}
+
+function Detalhe({ item, busy, podeDecidir, onClose, onDecidir }: { item: any; busy: boolean; podeDecidir: boolean; onClose: () => void; onDecidir: (d: 'aprovar' | 'recusar') => void }) {
+  const [d, setD] = useState<any>(null)
+  const [err, setErr] = useState('')
+  useEffect(() => {
+    setD(null); setErr('')
+    api.acaoDetalhe(item.id).then(setD).catch((e) => setErr(e.message))
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', esc); return () => window.removeEventListener('keydown', esc)
+  }, [item.id])
+  const a = d?.acao || item, an = d?.anuncio, v = d?.vendas, ex = d?.execucao, sa = d?.situacao_agora
+  const delta = v ? Number(v.q30_conta) - Number(v.qprev_conta) : 0
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end">
+      <div className="absolute inset-0 bg-black/60 backdrop-blur-[2px]" onClick={onClose} />
+      <aside className="relative flex h-full w-full max-w-xl flex-col overflow-hidden border-l border-white/10 bg-[#0e1322] shadow-2xl">
+        <div className="flex items-start gap-3 px-5 py-4">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Badge tone="brand"><Bot size={12} /> {a.agente}</Badge>
+              <Badge tone="slate">{MK[a.marketplace] || a.marketplace || '—'}</Badge>
+              <Badge tone="blue">{a.conta}</Badge>
+              {a.risco && <Badge tone={riscoTone[a.risco] || 'slate'}><TriangleAlert size={12} /> risco {a.risco}</Badge>}
+              <Badge tone="slate">{STATUS_ACAO[a.status] || a.status}</Badge>
+            </div>
+            <h2 className="mt-2 text-lg font-bold leading-snug text-white">{a.titulo || a.referencia}</h2>
+            <div className="text-xs text-slate-500">Proposta #{a.id} · criada em {dt(a.criado_em)} · referência {a.referencia || '—'}</div>
+          </div>
+          <button onClick={onClose} className="rounded-lg p-1.5 text-slate-400 hover:bg-white/5 hover:text-white" title="Fechar (Esc)"><X size={18} /></button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto pb-4">
+          {err && <div className="mx-5 mb-3 rounded-xl bg-rose-500/10 p-3 text-sm text-rose-300">Erro ao carregar o detalhe: {err}</div>}
+          {!d && !err && <div className="flex items-center gap-2 px-5 py-8 text-sm text-slate-400"><Loader2 size={16} className="animate-spin" /> Buscando o anúncio e as vendas…</div>}
+
+          {sa && (
+            <div className={`mx-5 mb-4 flex gap-2.5 rounded-xl p-3 text-sm ${sa.codigo === 'resolvido' ? 'bg-sky-500/10 text-sky-200' : sa.codigo === 'erro' ? 'bg-rose-500/10 text-rose-200' : 'bg-white/5 text-slate-300'}`}>
+              {sa.codigo === 'resolvido' ? <CircleCheck size={18} className="mt-0.5 shrink-0" /> : <CircleAlert size={18} className="mt-0.5 shrink-0" />}
+              <div><b>Situação agora:</b> {sa.texto}{sa.codigo === 'resolvido' && podeDecidir && <div className="mt-1 text-sky-300/80">Sugestão: dispensar.</div>}</div>
+            </div>
+          )}
+
+          {d && (<>
+            <Secao t="O que você está aprovando">
+              <div className="text-base font-semibold text-white">{a.acao_sugerida}</div>
+              <div className="text-sm text-slate-400">Motivo: {a.motivo || '—'}</div>
+              <p className="mt-2 text-sm text-slate-300">{ex?.descricao}</p>
+              {ex?.envia && (
+                <div className="mt-3 rounded-xl bg-white/[.03] px-3 py-1">
+                  <Linha k="Envia para" v={ex.envia.endpoint} />
+                  <Linha k="Anúncio no Anymarket" v={`#${ex.envia.anuncio_anymarket}`} />
+                  <Linha k="Preço enviado" v={<>{brlCents(ex.envia.preco)} <span className="text-xs font-normal text-slate-500">(igual ao atual)</span></>} />
+                  <Linha k="Preço promocional enviado" v={<>{brlCents(ex.envia.preco_promocional)} <span className="text-xs font-normal text-slate-500">(igual ao atual)</span></>} />
+                </div>
+              )}
+              <div className="mt-3 grid grid-cols-3 gap-2 text-center text-xs">
+                <div className="rounded-lg bg-white/[.03] p-2"><div className="text-slate-500">Muda preço?</div><div className="mt-0.5 font-semibold text-emerald-300">{ex?.muda_valor ? 'Sim' : 'Não'}</div></div>
+                <div className="rounded-lg bg-white/[.03] p-2"><div className="text-slate-500">Execução</div><div className="mt-0.5 font-semibold text-white">{ex?.automatica ? 'Automática' : 'Manual'}</div></div>
+                <div className="rounded-lg bg-white/[.03] p-2"><div className="text-slate-500">Reversível?</div><div className="mt-0.5 font-semibold text-emerald-300">{ex?.reversivel ? 'Sim' : 'Não'}</div></div>
+              </div>
+              <div className="mt-3 flex gap-2 rounded-xl bg-amber-500/10 p-3 text-xs text-amber-200">
+                <Info size={15} className="mt-0.5 shrink-0" />
+                <span>Aprovar aqui na cabine <b>registra a sua decisão</b> (a proposta vai para "aprovada"). O reenvio em si hoje só é disparado pelo comando "aprovar" no WhatsApp do squad — ele ainda não roda a partir deste botão.</span>
+              </div>
+            </Secao>
+
+            <Secao t="Impacto">
+              <div className="flex items-baseline gap-2"><span className="text-2xl font-extrabold text-emerald-300">{brl(a.impacto_rs)}</span><span className="text-xs text-slate-500">no momento da proposta</span></div>
+              <p className="mt-1 text-xs text-slate-400">{d.impacto_explicacao}</p>
+              {v && (
+                <div className="mt-3 rounded-xl bg-white/[.03] px-3 py-1">
+                  <Linha k={`Vendas em ${MK[a.marketplace] || a.marketplace} · ${a.conta} (30 dias)`} v={<>{n0(v.q30_conta)} un · {brl(v.r30_conta)} <span className={`text-xs ${delta >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>({delta >= 0 ? '+' : ''}{delta} un vs 30d anteriores)</span></>} />
+                  <Linha k="Produto em todos os canais (30 dias)" v={`${n0(v.q30_total)} un · ${brl(v.r30_total)}`} />
+                  <Linha k="Produto na base inteira (hoje)" v={brl(v.rbase_total)} />
+                  <Linha k="Última venda nesta conta" v={dt(v.ultima_venda_conta)} />
+                </div>
+              )}
+            </Secao>
+
+            <Secao t="Anúncio">
+              {an ? (
+                <div className="rounded-xl bg-white/[.03] px-3 py-1">
+                  <Linha k="ID no marketplace" v={an.permalink ? <a href={an.permalink} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-brand-300 hover:underline">{an.id_no_marketplace} <ExternalLink size={12} /></a> : an.id_no_marketplace || '—'} />
+                  <Linha k="Status no marketplace" v={an.marketplace_status || '—'} />
+                  <Linha k="Sincronização (Anymarket)" v={<span className={String(an.transmission_status).toUpperCase() === 'OK' ? 'text-emerald-300' : 'text-rose-300'}>{an.transmission_status || '—'}</span>} />
+                  <Linha k="Preço atual" v={<>{brlCents(an.preco)}{an.discount_price != null && Number(an.discount_price) !== Number(an.preco) && <span className="text-xs text-slate-400"> · promo {brlCents(an.discount_price)}</span>}</>} />
+                  {d.produto?.custo != null && <Linha k="Custo do produto" v={brlCents(d.produto.custo)} />}
+                  {d.sku?.estoque != null && <Linha k="Estoque no Anymarket" v={`${n0(d.sku.estoque)} un`} />}
+                  {d.produto?.estoque_cd != null && <Linha k="Estoque no CD" v={`${n0(d.produto.estoque_cd)} un`} />}
+                  <Linha k="Atualizado em" v={dt(an.atualizado_em)} />
+                </div>
+              ) : <div className="text-sm text-slate-400">Anúncio não encontrado no espelho do Anymarket.</div>}
+            </Secao>
+
+            {d.outros?.length > 0 && (
+              <Secao t={`Outros anúncios deste produto (${d.outros.length})`}>
+                <div className="space-y-1">
+                  {d.outros.map((o: any) => (
+                    <div key={o.id} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-white/[.03]">
+                      <span className="w-24 shrink-0 text-slate-400">{MK[o.marketplace] || o.marketplace}</span>
+                      <span className="min-w-0 flex-1 truncate text-slate-200">{o.conta}</span>
+                      <span className="max-w-[9rem] truncate text-slate-400" title={o.marketplace_status}>{o.marketplace_status}</span>
+                      <span className={String(o.transmission_status).toUpperCase() === 'OK' ? 'text-emerald-300' : 'text-rose-300'}>{o.transmission_status}</span>
+                      <span className="w-16 text-right font-medium text-white">{brlCents(o.discount_price ?? o.preco)}</span>
+                      {o.permalink ? <a href={o.permalink} target="_blank" rel="noreferrer" className="text-brand-300"><ExternalLink size={12} /></a> : <span className="w-3" />}
+                    </div>
+                  ))}
+                </div>
+              </Secao>
+            )}
+
+            {d.historico?.length > 0 && (
+              <Secao t="Propostas anteriores deste produto">
+                <div className="space-y-1 text-xs">
+                  {d.historico.map((h: any) => (
+                    <div key={h.id} className="flex gap-2 px-2 py-1">
+                      <span className="w-20 shrink-0 text-slate-500">{dt(h.criado_em)}</span>
+                      <span className="min-w-0 flex-1 truncate text-slate-300">{h.tipo.replace(/_/g, ' ')} · {MK[h.marketplace] || h.marketplace} · {h.conta}</span>
+                      <span className="text-slate-400">{STATUS_ACAO[h.status] || h.status}</span>
+                    </div>
+                  ))}
+                </div>
+              </Secao>
+            )}
+            {a.resultado && <Secao t="Resultado registrado"><div className="text-sm text-slate-300">{a.resultado}{a.executado_em && <span className="text-slate-500"> · {dt(a.executado_em)}</span>}</div></Secao>}
+          </>)}
+        </div>
+
+        {podeDecidir && (
+          <div className="flex gap-2 border-t border-white/10 bg-[#0b0f1c] px-5 py-3">
+            <button disabled={busy} onClick={() => onDecidir('aprovar')} className={`btn-ok flex-1 justify-center ${sa?.codigo === 'resolvido' ? 'opacity-70' : ''}`}><Check size={16} /> Aprovar</button>
+            <button disabled={busy} onClick={() => onDecidir('recusar')} className={`flex-1 justify-center ${sa?.codigo === 'resolvido' ? 'btn-ok !bg-sky-600 hover:!bg-sky-500' : 'btn-no'}`}><X size={16} /> Dispensar{sa?.codigo === 'resolvido' ? ' (já resolvido)' : ''}</button>
+          </div>
+        )}
+      </aside>
     </div>
   )
 }
