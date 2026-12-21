@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useState } from 'react'
+import { ReactNode, useEffect, useRef, useState } from 'react'
 import { useFiltro, MK_OPCOES, PRESETS, intervalo, iso, dataBR } from '../lib/filtro'
 import clsx from 'clsx'
 import {
@@ -96,6 +96,7 @@ export function Shell({
         <button onClick={onLogout} className="mt-auto flex items-center gap-2 rounded-xl px-3 py-2 text-sm text-slate-400 hover:bg-white/5 hover:text-slate-200">
           <LogOut size={16} /> Sair
         </button>
+        <div className="px-3 pt-1 text-[10px] text-slate-600" title="Versão da cabine — se for antiga, atualize com Ctrl+Shift+R">versão {new Date(__BUILD__).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</div>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -130,9 +131,14 @@ function FiltroGlobal({ tab }: { tab: Tab }) {
   const [de0, ate0] = intervalo(f.per)
   const [de, setDe] = useState(de0 || '')
   const [ate, setAte] = useState(ate0 || '')
-  useEffect(() => { const [a, b] = intervalo(f.per); if (a && b) { setDe(a); setAte(b) } }, [f.per.p, f.per.de, f.per.ate])
+  const [editando, setEditando] = useState(false)
+  // só sobrescreve os campos com o período escolhido quando a pessoa NÃO está digitando neles
+  useEffect(() => { if (editando) return; const [a, b] = intervalo(f.per); setDe(a || ''); setAte(b || '') }, [f.per.p, f.per.de, f.per.ate, editando])
   const max = iso(new Date())
-  const aplicar = (d1: string, d2: string) => { if (d1 && d2) f.setPer({ p: 'custom', de: d1 <= d2 ? d1 : d2, ate: d1 <= d2 ? d2 : d1 }) }
+  const valida = (x: string) => /^\d{4}-\d{2}-\d{2}$/.test(x) && Number(x.slice(0, 4)) >= 2020 && Number(x.slice(0, 4)) <= 2100
+  const invertido = valida(de) && valida(ate) && de > ate
+  // aplica só com as duas datas completas e na ordem certa (nunca troca as datas de lugar sozinho)
+  const aplicar = (d1: string, d2: string) => { if (valida(d1) && valida(d2) && d1 <= d2 && (f.per.p !== 'custom' || f.per.de !== d1 || f.per.ate !== d2)) f.setPer({ p: 'custom', de: d1, ate: d2 }) }
   const dataOff = sup.data !== true, mkOff = sup.mk !== true
   const avisos = [typeof sup.mk === 'string' ? sup.mk : null, typeof sup.data === 'string' ? sup.data : null].filter(Boolean) as string[]
   return (
@@ -152,12 +158,12 @@ function FiltroGlobal({ tab }: { tab: Tab }) {
             <button key={x.p} onClick={() => f.setPer({ p: x.p })}
               className={clsx('rounded-lg px-2.5 py-1 font-medium transition', f.per.p === x.p ? 'bg-brand-500 text-white' : 'text-slate-300 hover:text-white')}>{x.t}</button>
           ))}
-          <div className={clsx('flex items-center gap-1 rounded-lg px-1.5', f.per.p === 'custom' && 'bg-brand-500/20 ring-1 ring-brand-500/40')}>
-            <input type="date" value={de} max={max} onChange={(e) => { setDe(e.target.value); aplicar(e.target.value, ate) }} aria-label="Data inicial"
-              className="w-[8.6rem] bg-transparent px-1 py-0.5 text-white [color-scheme:dark] focus:outline-none" />
+          <div className={clsx('flex items-center gap-1 rounded-lg px-1.5', invertido ? 'bg-rose-500/15 ring-1 ring-rose-500/50' : f.per.p === 'custom' && 'bg-brand-500/20 ring-1 ring-brand-500/40')}
+            title={invertido ? 'A data inicial está depois da final' : 'Digite (dd/mm/aaaa) ou escolha no calendário'}
+            onFocus={() => setEditando(true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) { setEditando(false); aplicar(de, ate) } }}>
+            <CampoData valor={de} max={max} rotulo="Data inicial" onMuda={(v) => { setDe(v); aplicar(v, ate) }} onEnter={() => aplicar(de, ate)} />
             <span className="text-slate-500">até</span>
-            <input type="date" value={ate} max={max} onChange={(e) => { setAte(e.target.value); aplicar(de, e.target.value) }} aria-label="Data final"
-              className="w-[8.6rem] bg-transparent px-1 py-0.5 text-white [color-scheme:dark] focus:outline-none" />
+            <CampoData valor={ate} max={max} rotulo="Data final" onMuda={(v) => { setAte(v); aplicar(de, v) }} onEnter={() => aplicar(de, ate)} />
           </div>
         </div>
         <div className="ml-auto text-xs text-slate-400">{f.de && f.ate ? `${dataBR(f.de)} a ${dataBR(f.ate)}` : 'toda a base'}</div>
@@ -166,5 +172,40 @@ function FiltroGlobal({ tab }: { tab: Tab }) {
         <div className="mt-1.5 flex items-start gap-1.5 text-[11px] text-slate-400"><Info size={12} className="mt-0.5 shrink-0 text-brand-300" />{avisos.join(' · ')}</div>
       )}
     </div>
+  )
+}
+
+// Campo de data que aceita digitação (dd/mm/aaaa, com máscara) e tem um botão de calendário ao lado.
+// valor/onMuda em ISO (aaaa-mm-dd); enquanto a data está incompleta, onMuda recebe '' e nada é aplicado.
+function CampoData({ valor, max, rotulo, onMuda, onEnter }: { valor: string; max: string; rotulo: string; onMuda: (iso: string) => void; onEnter: () => void }) {
+  const br = (x: string) => (/^\d{4}-\d{2}-\d{2}$/.test(x) ? `${x.slice(8, 10)}/${x.slice(5, 7)}/${x.slice(0, 4)}` : '')
+  const [txt, setTxt] = useState(br(valor))
+  const [foco, setFoco] = useState(false)
+  useEffect(() => { if (!foco) setTxt(br(valor)) }, [valor, foco])
+  const escolher = useRef<HTMLInputElement>(null)
+  const mudarTexto = (bruto: string) => {
+    const d = bruto.replace(/\D/g, '').slice(0, 8)
+    const m = d.length > 4 ? `${d.slice(0, 2)}/${d.slice(2, 4)}/${d.slice(4)}` : d.length > 2 ? `${d.slice(0, 2)}/${d.slice(2)}` : d
+    setTxt(m)
+    if (d.length === 8) {
+      const isoV = `${d.slice(4, 8)}-${d.slice(2, 4)}-${d.slice(0, 2)}`
+      const ok = !isNaN(Date.parse(isoV)) && Number(d.slice(2, 4)) >= 1 && Number(d.slice(2, 4)) <= 12 && Number(d.slice(0, 2)) >= 1 && Number(d.slice(0, 2)) <= 31
+      onMuda(ok ? isoV : '')
+    } else onMuda('')
+  }
+  const incompleto = txt.length > 0 && txt.length < 10
+  return (
+    <span className="relative flex items-center">
+      <input value={txt} inputMode="numeric" placeholder="dd/mm/aaaa" aria-label={rotulo}
+        onFocus={() => setFoco(true)} onBlur={() => setFoco(false)}
+        onChange={(e) => mudarTexto(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') onEnter() }}
+        className={clsx('w-[6.4rem] bg-transparent px-1 py-0.5 text-white placeholder:text-slate-600 focus:outline-none', incompleto && 'text-amber-300')} />
+      <button type="button" aria-label={`${rotulo}: abrir calendário`} title="Abrir calendário"
+        onClick={() => { const el = escolher.current; if (!el) return; try { (el as any).showPicker() } catch { el.focus(); el.click() } }}
+        className="rounded p-0.5 text-slate-400 hover:text-white"><CalendarDays size={13} /></button>
+      <input ref={escolher} type="date" tabIndex={-1} aria-hidden value={valor} min="2020-01-01" max={max}
+        onChange={(e) => { setTxt(br(e.target.value)); onMuda(e.target.value) }}
+        className="pointer-events-none absolute bottom-0 left-0 h-0 w-0 opacity-0 [color-scheme:dark]" />
+    </span>
   )
 }
