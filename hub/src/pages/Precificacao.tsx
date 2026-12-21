@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Search, TrendingDown, AlertTriangle, Target, Percent, ChevronLeft, ChevronRight, Info, X, Check, ExternalLink } from 'lucide-react'
 import { api } from '../lib/api'
+import { useFiltro, Mk } from '../lib/filtro'
 import { brlCents, num } from '../lib/format'
 import { Card, Badge, Kpi, Spinner } from '../components/ui'
 import { Faixa, concoMin, margemA, sugerir } from '../lib/preco'
@@ -21,7 +22,14 @@ const lerPreco = (s: string) => { const v = Number(String(s).replace(/[^\d,.]/g,
 export function Precificacao({ inicial }: { inicial?: any } = {}) {
   const [loja, setLoja] = useState(inicial?.loja || 'todas')
   const [sit, setSit] = useState(inicial?.sit || 'prejuizo')
-  const [canal, setCanal] = useState(inicial?.canal || 'todos')
+  const f = useFiltro()
+  const G2L: Record<Mk, string> = { todos: 'todos', ML: 'ML', Shopee: 'Shopee', TikTok: 'TikTok' }
+  const L2G: Record<string, Mk> = { todos: 'todos', ML: 'ML', Shopee: 'Shopee', TikTok: 'TikTok' }
+  const [canal, setCanalLocal] = useState(inicial?.canal || G2L[f.mk])
+  // quem veio do Radar com um canal escolhido também muda o filtro global; depois, o global manda
+  useEffect(() => { if (inicial?.canal && L2G[inicial.canal]) f.setMk(L2G[inicial.canal]) }, [])
+  useEffect(() => { setCanalLocal(G2L[f.mk]) }, [f.mk])
+  const setCanal = (v: string) => { setCanalLocal(v); if (L2G[v]) f.setMk(L2G[v]) }
   const [q, setQ] = useState(inicial?.q || '')
   const [busca, setBusca] = useState(inicial?.q || '')
   const [offset, setOffset] = useState(0)

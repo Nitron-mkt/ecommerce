@@ -5,6 +5,7 @@ import {
   FileText, Tag, Image as ImageIcon, ListChecks, Box,
 } from 'lucide-react'
 import { api } from '../lib/api'
+import { useFiltro, Mk } from '../lib/filtro'
 import { num } from '../lib/format'
 import { Card, Badge, Kpi, Spinner } from '../components/ui'
 
@@ -51,7 +52,12 @@ function ChannelChips({ canais }: { canais: any }) {
 }
 
 export function Produtos() {
-  const [mk, setMk] = useState('todos')
+  const f = useFiltro()
+  const G2L: Record<Mk, string> = { todos: 'todos', ML: 'ML', Shopee: 'SHOPEE', TikTok: 'TIKTOK' }
+  const L2G: Record<string, Mk> = { todos: 'todos', ML: 'ML', SHOPEE: 'Shopee', TIKTOK: 'TikTok' }
+  const [mk, setMkLocal] = useState(G2L[f.mk])
+  useEffect(() => { setMkLocal(G2L[f.mk]) }, [f.mk])
+  const setMk = (v: string) => { setMkLocal(v); if (L2G[v]) f.setMk(L2G[v]) }
   const [st, setSt] = useState('todos')
   const [cat, setCat] = useState('todos')
   const [foto, setFoto] = useState('todas')

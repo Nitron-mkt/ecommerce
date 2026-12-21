@@ -145,14 +145,14 @@ export const api = {
     if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status })
     return j
   },
-  conteudoCanal: async (mk: 'ML' | 'Shopee' | 'TikTok') => {
-    const r = await fetch(`https://bwbeieumxcuomtrvlqxs.supabase.co/functions/v1/hub-conteudo?r=canal&mk=${mk}`, { headers: { 'x-hub-key': getKey() } })
+  conteudoCanal: async (mk: 'ML' | 'Shopee' | 'TikTok', de?: string | null, ate?: string | null) => {
+    const r = await fetch(`https://bwbeieumxcuomtrvlqxs.supabase.co/functions/v1/hub-conteudo?r=canal&mk=${mk}${de && ate ? `&de=${de}&ate=${ate}` : ''}`, { headers: { 'x-hub-key': getKey() } })
     const j = await r.json().catch(() => ({ error: 'resposta inválida' }))
     if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status })
     return j
   },
-  vendas: async (de?: string, ate?: string) => {
-    const q = de && ate ? `?de=${de}&ate=${ate}` : ''
+  vendas: async (de?: string, ate?: string, mk = 'todos', r0 = 'vendas', extra = '') => {
+    const q = `?r=${r0}&mk=${mk}${de && ate ? `&de=${de}&ate=${ate}` : ''}${extra}`
     const r = await fetch(`https://bwbeieumxcuomtrvlqxs.supabase.co/functions/v1/hub-vendas${q}`, { headers: { 'x-hub-key': getKey() } })
     const j = await r.json().catch(() => ({ error: 'resposta inválida' }))
     if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status })

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Check, X, Bot, TriangleAlert, Zap, RefreshCw, ChevronRight, ExternalLink, CircleCheck, CircleAlert, Info, Loader2, Send, Sparkles } from 'lucide-react'
 import { api } from '../lib/api'
+import { useFiltro, mkNome } from '../lib/filtro'
 import { brl, brlCents, timeAgo } from '../lib/format'
 import { Card, Badge, Spinner } from '../components/ui'
 
@@ -72,9 +73,13 @@ export function Aprovacoes({ onPend }: { onPend: (n: number) => void }) {
     } catch (e: any) { alert('Falha: ' + e.message) } finally { setBusy(null) }
   }
 
-  const totalImpacto = itens.reduce((s, x) => s + (Number(x.impacto_rs) || 0), 0)
+  const f = useFiltro()
+  const [semData, setSemData] = useState(false)
+  const vis = itens.filter((x) => f.noMk(x.marketplace) && (semData || f.noPeriodo(x.criado_em)))
+  const foraData = itens.filter((x) => f.noMk(x.marketplace) && !f.noPeriodo(x.criado_em)).length
+  const totalImpacto = vis.reduce((s, x) => s + (Number(x.impacto_rs) || 0), 0)
   const resolvido = (x: any) => x.tipo === 'reenviar_preco_estoque' && sit[x.id] === 'OK'
-  const nResolvidas = itens.filter(resolvido).length
+  const nResolvidas = vis.filter(resolvido).length
 
   return (
     <div className="space-y-5">
@@ -96,7 +101,7 @@ export function Aprovacoes({ onPend }: { onPend: (n: number) => void }) {
 
       {filtro === 'pendente' && (
         <Card className="flex flex-wrap items-center gap-4 p-4">
-          <div className="text-sm text-slate-300"><b className="text-white">{itens.length}</b> propostas aguardando</div>
+          <div className="text-sm text-slate-300"><b className="text-white">{vis.length}</b> propostas aguardando{(f.mk !== 'todos' || vis.length !== itens.length) && <span className="text-slate-500"> · {f.mk === 'todos' ? 'todos os canais' : mkNome(f.mk)}{!semData && ` · criadas em ${f.rotulo}`}</span>}</div>
           <div className="h-5 w-px bg-white/10" />
           <div className="text-sm text-slate-300">Impacto potencial <b className="text-emerald-300">{brl(totalImpacto)}</b></div>
           {nResolvidas > 0 && (<>
@@ -116,11 +121,18 @@ export function Aprovacoes({ onPend }: { onPend: (n: number) => void }) {
       )}
       {aviso && <div className={`card flex items-center gap-2 p-3 text-sm ${aviso.tom === 'ok' ? 'text-emerald-300' : 'text-rose-300'}`}>{aviso.tom === 'ok' ? <CircleCheck size={16} /> : <CircleAlert size={16} />}{aviso.t}<button onClick={() => setAviso(null)} className="ml-auto text-slate-500 hover:text-white"><X size={14} /></button></div>}
       {err && <div className="card p-4 text-rose-400">Erro: {err}</div>}
-      {loading ? <Spinner /> : itens.length === 0 ? (
-        <Card className="p-10 text-center text-slate-400">Nada na fila. 🎉</Card>
+      {!loading && !semData && foraData > 0 && (
+        <div className="flex items-center gap-2 text-xs text-slate-400">
+          <Info size={13} className="text-brand-300" /> {foraData} proposta{foraData > 1 ? 's' : ''} deste canal {foraData > 1 ? 'foram criadas' : 'foi criada'} fora do período escolhido.
+          <button onClick={() => setSemData(true)} className="font-semibold text-brand-300 hover:text-white">Mostrar também</button>
+        </div>
+      )}
+      {!loading && semData && <div className="text-xs text-slate-400">Mostrando propostas de qualquer data. <button onClick={() => setSemData(false)} className="font-semibold text-brand-300 hover:text-white">Voltar a filtrar pelo período</button></div>}
+      {loading ? <Spinner /> : vis.length === 0 ? (
+        <Card className="p-10 text-center text-slate-400">{itens.length ? "Nenhuma proposta para este filtro." : "Nada na fila. 🎉"}</Card>
       ) : (
         <div className="space-y-2.5">
-          {itens.map((x) => (
+          {vis.map((x) => (
             <div key={x.id} role="button" tabIndex={0} onClick={() => setAberto(x)} onKeyDown={(e) => { if (e.key === 'Enter') setAberto(x) }}
               className="card group flex cursor-pointer flex-col gap-3 p-4 transition hover:ring-1 hover:ring-brand-500/40 md:flex-row md:items-center">
               <div className="min-w-0 flex-1">

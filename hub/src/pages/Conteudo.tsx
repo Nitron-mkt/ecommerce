@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Compass, Flame, Clapperboard, Eye, Radio, Search, Users, ExternalLink, ChevronDown, ChevronUp, TrendingUp, TrendingDown, Video, Image as ImageIcon, AlertTriangle, Info, Heart, Star } from 'lucide-react'
 import { api } from '../lib/api'
+import { useFiltro, dataBR } from '../lib/filtro'
 import { num } from '../lib/format'
 import { Card, Kpi, Spinner } from '../components/ui'
 import { Mk, Tom, especialista, ideias, nomeCurto, cresc, brlk, FORMATO } from '../lib/conteudo'
@@ -20,8 +21,14 @@ const TOM: Record<Tom, { rot: string; cls: string; dot: string }> = {
 }
 
 export function Conteudo() {
-  const [aba, setAba] = useState<Mk | 'Fotos'>('ML')
+  const f = useFiltro()
+  const [aba, setAbaL] = useState<Mk | 'Fotos'>(f.mk !== 'todos' ? (f.mk as Mk) : 'ML')
+  useEffect(() => { if (f.mk !== 'todos') setAbaL(f.mk as Mk) }, [f.mk])
+  // escolher a aba de um canal também muda o filtro global (Fotos é de todos os canais)
+  const setAba = (a: Mk | 'Fotos') => { setAbaL(a); if (a !== 'Fotos' && f.mk !== 'todos') f.setMk(a as any) }
   const [cache, setCache] = useState<Record<string, any>>({})
+  // cache por canal + período (sem datas = últimos 30 dias)
+  const chave = `${aba}|${f.de || ''}|${f.ate || ''}`
   return (
     <div className="space-y-6">
       <div>
@@ -36,17 +43,17 @@ export function Conteudo() {
           </button>
         ))}
       </div>
-      {aba === 'Fotos' ? <ConteudoFotos /> : <CanalAba key={aba} mk={aba} cache={cache[aba]} onData={(d) => setCache((c) => ({ ...c, [aba]: d }))} />}
+      {aba === 'Fotos' ? <ConteudoFotos /> : <CanalAba key={chave} mk={aba} de={f.de} ate={f.ate} cache={cache[chave]} onData={(d) => setCache((c) => ({ ...c, [chave]: d }))} />}
     </div>
   )
 }
 
-function CanalAba({ mk, cache, onData }: { mk: Mk; cache: any; onData: (d: any) => void }) {
+function CanalAba({ mk, de, ate, cache, onData }: { mk: Mk; de: string | null; ate: string | null; cache: any; onData: (d: any) => void }) {
   const [d, setD] = useState<any>(cache || null)
   const [err, setErr] = useState('')
   useEffect(() => {
     if (cache) return
-    api.conteudoCanal(mk).then((j) => { setD(j); onData(j) }).catch((e) => setErr(e.message))
+    api.conteudoCanal(mk, de, ate).then((j) => { setD(j); onData(j) }).catch((e) => setErr(e.message))
   }, [mk])
   if (err) return <div className="card p-6 text-rose-400">Erro ao consultar: {err}</div>
   if (!d) return <Spinner label={`Consultando ${mk === 'ML' ? 'o Mercado Livre' : mk === 'Shopee' ? 'a Shopee' : 'o TikTok Shop'} ao vivo…`} />
@@ -57,6 +64,7 @@ function CanalAba({ mk, cache, onData }: { mk: Mk; cache: any; onData: (d: any) 
   const semVideo = mk === 'TikTok' ? (d.sem_video || []) : top.filter((x) => x.video === false)
   const termos = (d.tendencias || []).flatMap((x: any) => x.termos || [])
   const acoes = especialista(mk, d)
+  const pr = d.periodo ? `${dataBR(d.periodo.de)} a ${dataBR(d.periodo.ate)}` : 'últimos 30 dias'
 
   return (
     <div className="space-y-6">
@@ -104,9 +112,9 @@ function CanalAba({ mk, cache, onData }: { mk: Mk; cache: any; onData: (d: any) 
 
       {/* KPIs */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Kpi label="Vendas (30 dias)" value={`${num(t.q30)} un`} accent={cr == null ? 'brand' : cr >= 0 ? 'emerald' : 'rose'} icon={cr != null && cr < 0 ? <TrendingDown size={18} /> : <TrendingUp size={18} />}
-          sub={cr == null ? 'sem base anterior' : <span className={cr >= 0 ? 'text-emerald-300' : 'text-rose-300'}>{cr >= 0 ? '+' : ''}{cr}% vs 30 dias antes ({num(t.qprev)})</span>} />
-        <Kpi label="Faturamento (30 dias)" value={brlk(t.r30)} accent="brand" icon={<Flame size={18} />} sub="pedidos pagos, sem cancelados" />
+        <Kpi label="Vendas no período" value={`${num(t.q30)} un`} accent={cr == null ? 'brand' : cr >= 0 ? 'emerald' : 'rose'} icon={cr != null && cr < 0 ? <TrendingDown size={18} /> : <TrendingUp size={18} />}
+          sub={cr == null ? `sem base comparável no período anterior (${num(t.qprev)} un)` : <span className={cr >= 0 ? 'text-emerald-300' : 'text-rose-300'}>{cr >= 0 ? '+' : ''}{cr}% vs período anterior ({num(t.qprev)})</span>} />
+        <Kpi label="Faturamento no período" value={brlk(t.r30)} accent="brand" icon={<Flame size={18} />} sub={`${pr} · sem cancelados`} />
         <Kpi label={mk === 'TikTok' ? 'Produtos sem vídeo' : 'Campeões sem vídeo'} value={num(semVideo.length)} accent={semVideo.length ? 'rose' : 'emerald'} icon={<Video size={18} />}
           sub={mk === 'TikTok' ? 'na conta conectada' : `dos ${top.length} que mais faturam`} />
         {mk === 'ML' && (() => { const v30 = top.reduce((s, x) => s + n(x.v30), 0), vp = top.reduce((s, x) => s + n(x.vprev), 0); const c = cresc(v30, vp)
@@ -118,7 +126,7 @@ function CanalAba({ mk, cache, onData }: { mk: Mk; cache: any; onData: (d: any) 
       {/* BOMBANDO + painel lateral */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         <Card className="p-5">
-          <Titulo icon={<Flame size={16} className="text-orange-400" />} texto="O que está bombando" sub="mais cresceu em vendas: últimos 30 dias contra os 30 anteriores" />
+          <Titulo icon={<Flame size={16} className="text-orange-400" />} texto="O que está bombando" sub={`mais cresceu em vendas: ${pr} contra o período anterior de mesmo tamanho`} />
           <div className="space-y-2">
             {(d.bombando || []).slice(0, 8).map((x: any) => { const c = cresc(x.q30, x.qprev); const max = Math.max(...(d.bombando || []).map((y: any) => y.q30), 1)
               return (
@@ -224,7 +232,7 @@ function ItemVideo({ x, mk, termos }: { x: any; mk: Mk; termos: string[] }) {
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-semibold text-slate-100">{nomeCurto(x.titulo)}</div>
           <div className="text-[11px] text-slate-500">
-            {x.q30 != null && <><b className="text-slate-300">{num(x.q30)} un</b> em 30 dias · {brlk(x.r30)} · </>}
+            {x.q30 != null && <><b className="text-slate-300">{num(x.q30)} un</b> no período · {brlk(x.r30)} · </>}
             {x.fotos != null && <><ImageIcon size={10} className="inline" /> {x.fotos} fotos · </>}
             {x.loja || ''}
           </div>
@@ -265,7 +273,7 @@ function TabelaML({ top }: { top: any[] }) {
     <div className="overflow-x-auto">
       <table className="w-full min-w-[760px] text-sm">
         <thead className="text-[11px] uppercase tracking-wide text-slate-500"><tr className="border-b border-white/5">
-          <th className="py-2 text-left">Produto</th><th className="text-right">Visitas 30d</th><th className="text-right">Antes</th><th className="text-right">Variação</th><th className="text-right">Vendas 30d</th><th className="text-right">Visita → venda</th><th className="text-center">Vídeo</th><th className="text-right">Fotos</th>
+          <th className="py-2 text-left">Produto</th><th className="text-right">Visitas 30d</th><th className="text-right">Antes</th><th className="text-right">Variação</th><th className="text-right">Vendas no período</th><th className="text-right">Visita → venda</th><th className="text-center">Vídeo</th><th className="text-right">Fotos</th>
         </tr></thead>
         <tbody>
           {[...top].sort((a, b) => n(b.v30) - n(a.v30)).map((x) => { const conv = n(x.v30) > 0 && n(x.q30) <= n(x.v30) * 0.5 ? (n(x.q30) / n(x.v30)) * 100 : null; const nd = n(x.v30) > 0 && conv == null
@@ -293,7 +301,7 @@ function TabelaShopee({ top }: { top: any[] }) {
     <div className="overflow-x-auto">
       <table className="w-full min-w-[720px] text-sm">
         <thead className="text-[11px] uppercase tracking-wide text-slate-500"><tr className="border-b border-white/5">
-          <th className="py-2 text-left">Produto</th><th className="text-right">Visualizações</th><th className="text-right">Curtidas</th><th className="text-right">Nota</th><th className="text-right">Vendas 30d</th><th className="text-center">Vídeo</th><th className="text-right">Fotos</th>
+          <th className="py-2 text-left">Produto</th><th className="text-right">Visualizações</th><th className="text-right">Curtidas</th><th className="text-right">Nota</th><th className="text-right">Vendas no período</th><th className="text-center">Vídeo</th><th className="text-right">Fotos</th>
         </tr></thead>
         <tbody>
           {top.map((x) => (

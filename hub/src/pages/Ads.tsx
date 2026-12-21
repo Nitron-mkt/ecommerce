@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Megaphone, Info, TrendingUp, Target, Wallet, AlertTriangle, Plus, Pause, Play, Lock, X } from 'lucide-react'
 import { api } from '../lib/api'
 import { brl, brlCents, num } from '../lib/format'
-import { Card, Badge, Spinner, SectionTitle, Kpi } from '../components/ui'
+import { Card, Badge, Spinner, SectionTitle, Kpi, AvisoCanal } from '../components/ui'
 
 export function Ads() {
   const [d, setD] = useState<any>(null)
@@ -50,6 +50,7 @@ export function Ads() {
 
   return (
     <div className="space-y-5">
+      <AvisoCanal so="ML" tela="Publicidade (Mercado Ads)" />
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-white">Publicidade · Mercado Ads</h1>

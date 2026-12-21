@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { MessageSquare, Send, ExternalLink, Ruler, AlertTriangle, HelpCircle, PackageCheck } from 'lucide-react'
 import { api } from '../lib/api'
 import { num, timeAgo } from '../lib/format'
-import { Card, Badge, Kpi, Spinner, SectionTitle } from '../components/ui'
+import { Card, Badge, Kpi, Spinner, SectionTitle, AvisoCanal } from '../components/ui'
 
 const causaTone: Record<string, string> = { Expectativa: 'brand', 'Diferente do anúncio': 'amber', Avaria: 'blue', Entrega: 'red', Qualidade: 'red', Outros: 'slate' }
 
@@ -59,6 +59,7 @@ export function Sac({ inicial }: { inicial?: any } = {}) {
         <h1 className="text-xl font-bold text-white">Pedidos & SAC</h1>
         <p className="text-sm text-slate-400">Perguntas e reclamações que precisam de resposta — com a medida real do produto à mão</p>
       </div>
+      <AvisoCanal so="ML" tela="O SAC da cabine" />
 
       <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         <Kpi label="Perguntas abertas" value={num(totPerg)} sub="aguardando resposta" accent="brand" icon={<HelpCircle size={18} />} />

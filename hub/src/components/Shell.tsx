@@ -1,9 +1,28 @@
-import { ReactNode } from 'react'
+import { ReactNode, useEffect, useState } from 'react'
+import { useFiltro, MK_OPCOES, PRESETS, intervalo, iso, dataBR } from '../lib/filtro'
 import clsx from 'clsx'
 import {
   LayoutDashboard, CheckCircle2, Megaphone, Boxes, Tag, Users, Sparkles,
-  Package, MessageSquare, LineChart, Wallet, CalendarDays, Bot, Plug, LogOut, Store,
+  Package, MessageSquare, LineChart, Wallet, CalendarDays, Bot, Plug, LogOut, Store, Info,
 } from 'lucide-react'
+
+// o que cada tela faz com o filtro global (sinceridade: nem toda tela tem data ou todos os canais)
+type Suporte = { data: boolean | string; mk: boolean | string }
+export const SUPORTE: Record<Tab, Suporte> = {
+  dashboard: { data: true, mk: true },
+  financeiro: { data: true, mk: true },
+  logistica: { data: 'o período define o ritmo de vendas usado na cobertura (o estoque é o de agora, do CD)', mk: 'o canal define de quais vendas sai o ritmo (o estoque do CD é compartilhado)' },
+  conteudo: { data: 'o período vale para as vendas (visitas do ML seguem em 30 dias)', mk: true },
+  aprovacoes: { data: 'filtra pela data em que a proposta foi criada', mk: true },
+  produtos: { data: 'o catálogo mostra a situação de agora — o período não se aplica', mk: true },
+  precificacao: { data: 'os preços são os de agora — o período não se aplica', mk: true },
+  sac: { data: 'mostra o que está em aberto agora — o período não se aplica', mk: 'o SAC da cabine cobre só o Mercado Livre' },
+  ads: { data: 'mostra os últimos 30 dias do Mercado Ads', mk: 'Publicidade cobre só o Mercado Ads (Mercado Livre)' },
+  afiliados: { data: 'mostra a base de criadores de agora — o período não se aplica', mk: 'Afiliados & Criadores é só do TikTok Shop' },
+  inteligencia: { data: 'visão consolidada (cada bloco tem a sua janela)', mk: 'visão consolidada de todos os canais' },
+  ia: { data: 'não se aplica', mk: 'não se aplica' },
+  integracoes: { data: 'não se aplica', mk: 'não se aplica' },
+}
 
 export type Tab = 'dashboard' | 'aprovacoes' | 'ads' | 'produtos' | 'precificacao' | 'inteligencia' | 'logistica' | 'afiliados' | 'sac' | 'ia' | 'financeiro' | 'conteudo' | 'integracoes'
 
@@ -80,7 +99,8 @@ export function Shell({
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-10 flex items-center gap-3 border-b border-white/5 bg-ink-900/70 px-5 py-3 backdrop-blur">
+        <div className="sticky top-0 z-10">
+        <header className="flex items-center gap-3 border-b border-white/5 bg-ink-900/70 px-5 py-3 backdrop-blur">
           <div className="flex items-center gap-2 lg:hidden">
             <div className="grid h-8 w-8 place-items-center rounded-lg bg-brand-500 font-black text-white">M</div>
           </div>
@@ -96,8 +116,55 @@ export function Shell({
             <Store size={14} className="text-brand-300" /> Nitron · Mundo UD
           </div>
         </header>
+        <FiltroGlobal tab={tab} />
+        </div>
         <main className="flex-1 px-5 py-6">{children}</main>
       </div>
+    </div>
+  )
+}
+
+function FiltroGlobal({ tab }: { tab: Tab }) {
+  const f = useFiltro()
+  const sup = SUPORTE[tab]
+  const [de0, ate0] = intervalo(f.per)
+  const [de, setDe] = useState(de0 || '')
+  const [ate, setAte] = useState(ate0 || '')
+  useEffect(() => { const [a, b] = intervalo(f.per); if (a && b) { setDe(a); setAte(b) } }, [f.per.p, f.per.de, f.per.ate])
+  const max = iso(new Date())
+  const aplicar = (d1: string, d2: string) => { if (d1 && d2) f.setPer({ p: 'custom', de: d1 <= d2 ? d1 : d2, ate: d1 <= d2 ? d2 : d1 }) }
+  const dataOff = sup.data !== true, mkOff = sup.mk !== true
+  const avisos = [typeof sup.mk === 'string' ? sup.mk : null, typeof sup.data === 'string' ? sup.data : null].filter(Boolean) as string[]
+  return (
+    <div className="border-b border-white/5 bg-ink-900/80 px-5 py-2 backdrop-blur">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className={clsx('flex rounded-xl bg-white/5 p-1 text-[13px]', mkOff && 'opacity-60')} title={typeof sup.mk === 'string' ? sup.mk : 'Marketplace'}>
+          {MK_OPCOES.map((m) => (
+            <button key={m.v} onClick={() => f.setMk(m.v)}
+              className={clsx('flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-medium transition', f.mk === m.v ? 'bg-brand-500 text-white' : 'text-slate-300 hover:text-white')}>
+              {m.v !== 'todos' && <span className="h-2 w-2 rounded-full" style={{ background: m.cor }} />}{m.l}
+            </button>
+          ))}
+        </div>
+        <div className={clsx('flex flex-wrap items-center gap-1 rounded-xl bg-white/5 p-1 text-[13px]', dataOff && 'opacity-60')} title={typeof sup.data === 'string' ? sup.data : 'Período'}>
+          <CalendarDays size={14} className="mx-1 text-slate-400" />
+          {PRESETS.map((x) => (
+            <button key={x.p} onClick={() => f.setPer({ p: x.p })}
+              className={clsx('rounded-lg px-2.5 py-1 font-medium transition', f.per.p === x.p ? 'bg-brand-500 text-white' : 'text-slate-300 hover:text-white')}>{x.t}</button>
+          ))}
+          <div className={clsx('flex items-center gap-1 rounded-lg px-1.5', f.per.p === 'custom' && 'bg-brand-500/20 ring-1 ring-brand-500/40')}>
+            <input type="date" value={de} max={max} onChange={(e) => { setDe(e.target.value); aplicar(e.target.value, ate) }} aria-label="Data inicial"
+              className="w-[8.6rem] bg-transparent px-1 py-0.5 text-white [color-scheme:dark] focus:outline-none" />
+            <span className="text-slate-500">até</span>
+            <input type="date" value={ate} max={max} onChange={(e) => { setAte(e.target.value); aplicar(de, e.target.value) }} aria-label="Data final"
+              className="w-[8.6rem] bg-transparent px-1 py-0.5 text-white [color-scheme:dark] focus:outline-none" />
+          </div>
+        </div>
+        <div className="ml-auto text-xs text-slate-400">{f.de && f.ate ? `${dataBR(f.de)} a ${dataBR(f.ate)}` : 'toda a base'}</div>
+      </div>
+      {avisos.length > 0 && (
+        <div className="mt-1.5 flex items-start gap-1.5 text-[11px] text-slate-400"><Info size={12} className="mt-0.5 shrink-0 text-brand-300" />{avisos.join(' · ')}</div>
+      )}
     </div>
   )
 }

@@ -58,3 +58,16 @@ export function SectionTitle({ children, right }: { children: ReactNode; right?:
     </div>
   )
 }
+
+// Aviso para telas que só existem para um marketplace (o filtro global pede outro)
+import { useFiltro, mkNome, Mk } from '../lib/filtro'
+export function AvisoCanal({ so, tela }: { so: Mk; tela: string }) {
+  const f = useFiltro()
+  if (f.mk === 'todos' || f.mk === so) return null
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-sm text-amber-100">
+      <span><b>{tela}</b> só existe para o <b>{mkNome(so)}</b> — o filtro está em <b>{mkNome(f.mk)}</b>. Mostrando o {mkNome(so)}.</span>
+      <button onClick={() => f.setMk(so)} className="ml-auto text-xs font-semibold text-amber-200 hover:text-white">Mudar o filtro para {mkNome(so)}</button>
+    </div>
+  )
+}

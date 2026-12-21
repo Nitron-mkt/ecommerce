@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Users, Star, UserCheck, Search, ChevronLeft, ChevronRight, Info, X, Eye, Sparkles, Send, RefreshCw } from 'lucide-react'
 import { api } from '../lib/api'
 import { num } from '../lib/format'
-import { Card, Badge, Kpi, Spinner } from '../components/ui'
+import { Card, Badge, Kpi, Spinner, AvisoCanal } from '../components/ui'
 
 const LIMIT = 30
 const STATUS = [
@@ -75,6 +75,7 @@ export function Afiliados() {
 
   return (
     <div className="space-y-5">
+      <AvisoCanal so="TikTok" tela="Afiliados & Criadores" />
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-white">Afiliados & Criadores</h1>

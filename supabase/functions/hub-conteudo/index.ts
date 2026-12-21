@@ -1,6 +1,6 @@
 // hub-conteudo: governanca das imagens dos anuncios. READ-ONLY (acao de gerar fica em hub-api/produto_medida).
 // ?r=conteudo -> resumo de cobertura de fotos (foto_ecom_scan) + lacunas priorizadas por venda + imagens geradas (anuncio_imagem_nova)
-// ?r=canal&mk=ML|Shopee|TikTok -> SO LEITURA: vendas 30d x 30d anteriores, video por anuncio, visitas/visualizacoes, tendencias (ML), videos/lives/criadores (TikTok)
+// ?r=canal&mk=ML|Shopee|TikTok[&de=&ate=] -> SO LEITURA: vendas 30d x 30d anteriores, video por anuncio, visitas/visualizacoes, tendencias (ML), videos/lives/criadores (TikTok)
 // ?r=saude_shopee -> SO LEITURA: saude de cada conta Shopee (account_health: nota geral, metricas, pontos de penalidade, punicoes) + anuncios ativos
 // ?r=fotos&ref= -> fotos reais (produto_foto_ecom) + imagens geradas pelo motor (anuncio_imagem_nova) p/ preview
 import { Client } from 'https://deno.land/x/postgres@v0.19.3/mod.ts';
@@ -34,18 +34,28 @@ Deno.serve(async(req)=>{
       const MKN:Record<string,string>={ML:'MERCADO_LIVRE',Shopee:'SHOPEE',TikTok:'TIKTOK_SHOP'};
       if(!MKN[mk]) return J({error:'mk'},400);
       // vendas 30d x 30d anteriores por referencia e loja (Anymarket)
-      const vendas=(await c.queryObject({text:`WITH d AS (SELECT i.referencia ref, p.empresa loja, p.payment_date::date dia, i.amount q, COALESCE(i.total,i.gross,0) rec
+      // periodo (filtro global da cabine): de/ate (inclusivas, fuso SP). Sem datas = ultimos 30 dias. Compara com o periodo anterior de mesmo tamanho.
+      // os campos seguem chamados q30/qprev/r30 por compatibilidade: q30 = unidades no periodo, qprev = no periodo anterior.
+      const okD=(x:string|null)=>!!x&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&!isNaN(Date.parse(x));
+      const hojeSP=new Date(Date.now()-3*36e5).toISOString().slice(0,10);
+      let pde=u.searchParams.get('de'), pate=u.searchParams.get('ate');
+      if(!okD(pde)||!okD(pate)){ pate=hojeSP; pde=new Date(Date.parse(hojeSP)-30*864e5).toISOString().slice(0,10); }
+      if(pde!>pate!) [pde,pate]=[pate,pde];
+      const pdias=Math.round((Date.parse(pate!)-Date.parse(pde!))/864e5)+1;
+      const ppAte=new Date(Date.parse(pde!)-864e5).toISOString().slice(0,10), ppDe=new Date(Date.parse(pde!)-pdias*864e5).toISOString().slice(0,10);
+      const vendas=(await c.queryObject({text:`WITH d AS (SELECT i.referencia ref, p.empresa loja, (COALESCE(p.payment_date,p.created_at) AT TIME ZONE 'America/Sao_Paulo')::date dia, i.amount q, COALESCE(i.total,i.gross,0) rec
           FROM anymarket_pedido_item i JOIN anymarket_pedido p ON p.id=i.pedido_id
-          WHERE p.status NOT IN ('CANCELED','CANCELLED') AND i.referencia IS NOT NULL AND p.marketplace=$1 AND p.payment_date>=current_date-60)
+          WHERE p.status NOT IN ('CANCELED','CANCELLED') AND i.referencia IS NOT NULL AND p.marketplace=$1
+            AND (COALESCE(p.payment_date,p.created_at) AT TIME ZONE 'America/Sao_Paulo')::date BETWEEN $4::date AND $3::date)
         SELECT d.ref, d.loja, left(COALESCE(max(pp.descrprod),d.ref),60) titulo,
-          COALESCE(sum(q) FILTER (WHERE dia>=current_date-30),0)::int q30, COALESCE(sum(q) FILTER (WHERE dia<current_date-30),0)::int qprev,
-          round(COALESCE(sum(rec) FILTER (WHERE dia>=current_date-30),0)::numeric,0)::float r30
-        FROM d LEFT JOIN precificacao_produto pp ON pp.referencia=d.ref GROUP BY d.ref, d.loja`,args:[MKN[mk]]})).rows as any[];
+          COALESCE(sum(q) FILTER (WHERE dia BETWEEN $2::date AND $3::date),0)::int q30, COALESCE(sum(q) FILTER (WHERE dia BETWEEN $4::date AND $5::date),0)::int qprev,
+          round(COALESCE(sum(rec) FILTER (WHERE dia BETWEEN $2::date AND $3::date),0)::numeric,0)::float r30
+        FROM d LEFT JOIN precificacao_produto pp ON pp.referencia=d.ref GROUP BY d.ref, d.loja`,args:[MKN[mk],pde,pate,ppDe,ppAte]})).rows as any[];
       for(const x of vendas){ x.q30=Number(x.q30)||0; x.qprev=Number(x.qprev)||0; x.r30=Number(x.r30)||0; }
       const tot={q30:vendas.reduce((a,x)=>a+x.q30,0), qprev:vendas.reduce((a,x)=>a+x.qprev,0), r30:Math.round(vendas.reduce((a,x)=>a+x.r30,0))};
       const bombando=vendas.filter(x=>x.q30>=3).map(x=>({...x, delta:x.q30-x.qprev})).sort((a,b)=>b.delta-a.delta).slice(0,12);
       const top=[...vendas].sort((a,b)=>b.r30-a.r30).slice(0,25);
-      const out:any={mk, em:new Date().toISOString(), totais:tot, bombando, top:[], avisos:[]};
+      const out:any={mk, em:new Date().toISOString(), periodo:{de:pde, ate:pate, dias:pdias, ant_de:ppDe, ant_ate:ppAte}, totais:tot, bombando, top:[], avisos:[]};
 
       if(mk==='ML'){
         const toks:Record<string,string>={}; for(const t of (await c.queryObject`SELECT loja, access_token FROM ml_conta_token WHERE access_token IS NOT NULL`).rows as any[]) toks[t.loja]=t.access_token;

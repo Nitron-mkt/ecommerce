@@ -4,6 +4,7 @@ import { Wallet, TrendingUp, Percent, Receipt, AlertTriangle } from 'lucide-reac
 import { api } from '../lib/api'
 import { brl, num } from '../lib/format'
 import { Card, Badge, Kpi, Spinner, SectionTitle } from '../components/ui'
+import { useFiltro, mkNome, dataBR } from '../lib/filtro'
 
 const CANAL: Record<string, { l: string; c: string }> = {
   MERCADO_LIVRE: { l: 'Mercado Livre', c: '#f2c14e' }, SHOPEE: { l: 'Shopee', c: '#ff6a3d' }, TIKTOK_SHOP: { l: 'TikTok', c: '#22d3ee' },
@@ -12,45 +13,45 @@ const n = (v: any) => Number(v) || 0
 const mpct = (margem: any, receita: any) => { const r = n(receita); return r > 0 ? (n(margem) / r) * 100 : 0 }
 
 export function Financeiro() {
-  const [mes, setMes] = useState<'atual' | 'anterior'>('anterior')
+  const f = useFiltro()
   const [d, setD] = useState<any>(null)
   const [err, setErr] = useState('')
   const [load, setLoad] = useState(true)
 
   useEffect(() => {
     setLoad(true); setErr('')
-    api.fin(mes).then(setD).catch((e) => setErr(e.message)).finally(() => setLoad(false))
-  }, [mes])
+    api.vendas(f.de || undefined, f.ate || undefined, f.mk, 'fin').then(setD).catch((e) => setErr(e.message)).finally(() => setLoad(false))
+  }, [f.de, f.ate, f.mk])
 
   if (err) return <div className="card p-6 text-rose-400">Erro: {err}</div>
-  if (load || !d) return <Spinner label="Apurando o resultado…" />
+  if (!d) return <Spinner label="Apurando o resultado…" />
+  if (!n((d.total || {}).receita)) return <div className="card p-8 text-center text-slate-400">Sem vendas para {f.mk === 'todos' ? 'os canais' : mkNome(f.mk)} em {f.rotulo}.</div>
 
   const t = d.total || {}
   const recT = n(t.receita)
   const margemPct = mpct(t.margem, t.receita)
+  const comp = d.anterior && d.base && d.anterior.de >= d.base.de && n(d.anterior.receita) > 0 ? d.anterior : null
+  const dlt = (a: number, b: number) => (b ? <span className={a >= b ? 'text-emerald-400' : 'text-rose-400'}> {a >= b ? '▲' : '▼'} {Math.abs(((a - b) / Math.abs(b)) * 100).toFixed(1)}%</span> : null)
 
   const canalChart = (d.canais || []).map((ch: any) => ({ name: (CANAL[ch.mk] || { l: ch.mk }).l, margem: n(ch.margem), receita: n(ch.receita), c: (CANAL[ch.mk] || { c: '#64748b' }).c }))
 
   return (
-    <div className="space-y-6">
+    <div className={`space-y-6 transition-opacity ${load ? 'opacity-60' : ''}`}>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-white">Financeiro · resultado real</h1>
           <p className="text-sm text-slate-400">Quanto sobra de verdade por canal e loja — receita menos taxa, custo e imposto (margem de contribuição)</p>
         </div>
-        <div className="flex gap-1 rounded-xl bg-white/5 p-1">
-          {(['anterior', 'atual'] as const).map((m) => (
-            <button key={m} onClick={() => setMes(m)} className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${mes === m ? 'bg-brand-500/20 text-white' : 'text-slate-400 hover:text-slate-200'}`}>
-              {m === 'anterior' ? 'Mês anterior' : `Mês atual (até dia ${d.dia})`}
-            </button>
-          ))}
+        <div className="text-right text-xs text-slate-400">
+          <div className="font-semibold text-slate-200">{f.mk === 'todos' ? 'Todos os canais' : mkNome(f.mk)} · {dataBR(d.de)} a {dataBR(d.ate)}</div>
+          {comp && <div>período anterior ({dataBR(d.anterior.de)} a {dataBR(d.anterior.ate)}): receita {brl(comp.receita)} · margem {brl(comp.margem)}</div>}
         </div>
       </div>
 
       {/* KPIs */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Kpi label="Receita (produtos)" value={brl(t.receita)} sub={`${num(t.pedidos)} pedidos · ${num(t.itens)} itens`} accent="brand" icon={<Wallet size={18} />} />
-        <Kpi label="Margem de contribuição" value={brl(t.margem)} sub="após taxa + custo + imposto" accent={n(t.margem) >= 0 ? 'emerald' : 'rose'} icon={<TrendingUp size={18} />} />
+        <Kpi label="Receita (produtos)" value={brl(t.receita)} sub={<>{num(t.pedidos)} pedidos · {num(t.itens)} itens{comp && dlt(n(t.receita), n(comp.receita))}</>} accent="brand" icon={<Wallet size={18} />} />
+        <Kpi label="Margem de contribuição" value={brl(t.margem)} sub={<>após taxa + custo + imposto{comp && dlt(n(t.margem), n(comp.margem))}</>} accent={n(t.margem) >= 0 ? 'emerald' : 'rose'} icon={<TrendingUp size={18} />} />
         <Kpi label="Margem %" value={`${margemPct.toFixed(1)}%`} sub="sobre a receita" accent={margemPct >= 15 ? 'emerald' : margemPct >= 8 ? 'amber' : 'rose'} icon={<Percent size={18} />} />
         <Kpi label="Custos do período" value={brl(n(t.taxa) + n(t.custo) + n(t.imposto))} sub={`taxa ${brl(t.taxa)} · custo ${brl(t.custo)} · imposto ${brl(t.imposto)}`} accent="amber" icon={<Receipt size={18} />} />
       </div>

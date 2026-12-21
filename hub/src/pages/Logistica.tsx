@@ -3,6 +3,7 @@ import { PackageX, PackageCheck, Boxes, Banknote, Search, ChevronLeft, ChevronRi
 import { api } from '../lib/api'
 import { brl, num } from '../lib/format'
 import { Card, Badge, Kpi, Spinner } from '../components/ui'
+import { useFiltro, mkNome } from '../lib/filtro'
 
 const LIMIT = 30
 const SITS = [
@@ -27,13 +28,15 @@ export function Logistica({ inicial }: { inicial?: any } = {}) {
   const [d, setD] = useState<any>(null)
   const [loading, setLoading] = useState(true)
   const [err, setErr] = useState('')
+  const f = useFiltro()
 
   function load() {
     setLoading(true); setErr('')
-    api.logistica({ sit, q: busca, offset, limit: LIMIT }).then(setD).catch((e) => setErr(e.message)).finally(() => setLoading(false))
+    api.vendas(f.de || undefined, f.ate || undefined, f.mk, 'log', `&sit=${sit}&q=${encodeURIComponent(busca)}&offset=${offset}&limit=${LIMIT}`)
+      .then(setD).catch((e) => setErr(e.message)).finally(() => setLoading(false))
   }
-  useEffect(load, [sit, busca, offset])
-  useEffect(() => { setOffset(0) }, [sit, busca])
+  useEffect(load, [sit, busca, offset, f.de, f.ate, f.mk])
+  useEffect(() => { setOffset(0) }, [sit, busca, f.de, f.ate, f.mk])
 
   const rs = d?.resumo || {}
   const itens = d?.itens || []
@@ -43,7 +46,7 @@ export function Logistica({ inicial }: { inicial?: any } = {}) {
     <div className="space-y-5">
       <div>
         <h1 className="text-xl font-bold text-white">Full & Logística</h1>
-        <p className="text-sm text-slate-400">Cobertura de estoque · ruptura × excesso (CD + giro de venda)</p>
+        <p className="text-sm text-slate-400">Cobertura de estoque · ruptura × excesso (CD + giro de venda) · ritmo de {f.mk === 'todos' ? 'todos os canais' : mkNome(f.mk)} em {f.rotulo}{d?.dias ? ` (${d.dias} dias)` : ''}</p>
       </div>
 
       <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">

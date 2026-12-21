@@ -9,7 +9,8 @@ export type Roteiro = { nome: string; gancho: string; cenas: string[]; legenda: 
 const n = (v: any) => Number(v) || 0
 const low = (s: any) => String(s || '').toLowerCase()
 export const nomeCurto = (t: any) => String(t || '').replace(/\s*\([^)]*\)\s*$/, '').replace(/\s+-\s+/g, ' · ').slice(0, 60)
-export const cresc = (q30: number, qprev: number) => (qprev > 0 ? Math.round(((q30 - qprev) / qprev) * 100) : null)
+// abaixo de 5 un no período anterior a variação em % engana (ex.: canal que acabou de começar)
+export const cresc = (q30: number, qprev: number) => (qprev >= 5 ? Math.round(((q30 - qprev) / qprev) * 100) : null)
 
 /** formato de vídeo que cada canal favorece */
 export const FORMATO: Record<Mk, { duracao: string; formato: string; dica: string }> = {
@@ -97,8 +98,8 @@ export function especialista(mk: Mk, d: any): Acao[] {
   if (mk === 'ML' || mk === 'Shopee') {
     for (const x of top) {
       const nm = nomeCurto(x.titulo)
-      if (x.video === false) a.push({ tom: 'alta', titulo: `Gravar vídeo: ${nm}`, porque: `Vende ${n(x.q30)} un/mês (${brlk(x.r30)}) e não tem vídeo no anúncio.`, produto: x.ref, peso: 50 + n(x.r30) / 100 })
-      if (x.fotos != null && x.fotos < (mk === 'ML' ? 6 : 5)) a.push({ tom: 'media', titulo: `Completar fotos: ${nm}`, porque: `Só ${x.fotos} foto${x.fotos === 1 ? '' : 's'} num produto que vende ${n(x.q30)} un/mês. Inclua medidas, uso real e detalhes.`, produto: x.ref, peso: 30 + n(x.r30) / 150 })
+      if (x.video === false) a.push({ tom: 'alta', titulo: `Gravar vídeo: ${nm}`, porque: `Vendeu ${n(x.q30)} un no período (${brlk(x.r30)}) e não tem vídeo no anúncio.`, produto: x.ref, peso: 50 + n(x.r30) / 100 })
+      if (x.fotos != null && x.fotos < (mk === 'ML' ? 6 : 5)) a.push({ tom: 'media', titulo: `Completar fotos: ${nm}`, porque: `Só ${x.fotos} foto${x.fotos === 1 ? '' : 's'} num produto que vendeu ${n(x.q30)} un no período. Inclua medidas, uso real e detalhes.`, produto: x.ref, peso: 30 + n(x.r30) / 150 })
       if (mk === 'ML' && n(x.vprev) >= 100 && n(x.v30) < 0.7 * n(x.vprev)) a.push({ tom: 'alta', titulo: `Visitas caindo: ${nm}`, porque: `Caiu de ${n(x.vprev)} para ${n(x.v30)} visitas (−${Math.round((1 - n(x.v30) / n(x.vprev)) * 100)}%). Revise foto principal, título e se perdeu o catálogo.`, produto: x.ref, peso: 45 + n(x.vprev) / 50 })
       if (mk === 'ML' && n(x.v30) >= 300 && n(x.q30) / n(x.v30) < 0.01) a.push({ tom: 'media', titulo: `Muita visita, pouca venda: ${nm}`, porque: `${n(x.v30)} visitas e ${n(x.q30)} vendas (${((n(x.q30) / n(x.v30)) * 100).toFixed(1)}%). Vídeo e fotos melhores costumam converter mais; confira também o preço.`, produto: x.ref, peso: 35 + n(x.v30) / 100 })
       if (mk === 'Shopee' && x.nota != null && x.nota > 0 && x.nota < 4.6) a.push({ tom: 'media', titulo: `Nota baixa: ${nm}`, porque: `Nota ${Number(x.nota).toFixed(1)}. Um vídeo mostrando o tamanho real reduz a frustração de quem compra.`, produto: x.ref, peso: 25 })
@@ -121,7 +122,7 @@ export function especialista(mk: Mk, d: any): Acao[] {
     if (o) { const card = (o.visitantes || []).find((v: any) => v.tipo === 'PRODUCT_CARD')?.n || 0; const tot = (o.visitantes || []).reduce((s: number, v: any) => s + v.n, 0); if (tot > 0 && card / tot > 0.8) a.push({ tom: 'media', titulo: 'Quase todo visitante vem da vitrine', porque: `${Math.round((card / tot) * 100)}% dos visitantes chegam pelo cartão do produto. Vídeo e live trazem público novo.`, peso: 50 }) }
     const ct = d?.contas
     if (ct && (ct.anymarket || []).length) a.push({ tom: 'media', titulo: 'Conectar as outras contas do TikTok', porque: `Só "${ct.conectada || '—'}" está conectada. As que mais vendem (${ct.anymarket.join(', ')}) não aparecem nos números de vídeo e live.`, peso: 55 })
-    for (const x of (d?.bombando || []).slice(0, 2)) a.push({ tom: 'ok', titulo: `Aproveitar a alta: ${nomeCurto(x.titulo)}`, porque: `Vendeu ${n(x.q30)} un em 30 dias (antes ${n(x.qprev)}). Grave um vídeo e leve para a próxima live.`, produto: x.ref, peso: 40 + n(x.q30) / 20 })
+    for (const x of (d?.bombando || []).slice(0, 2)) a.push({ tom: 'ok', titulo: `Aproveitar a alta: ${nomeCurto(x.titulo)}`, porque: `Vendeu ${n(x.q30)} un no período (antes ${n(x.qprev)}). Grave um vídeo e leve para a próxima live.`, produto: x.ref, peso: 40 + n(x.q30) / 20 })
   }
   // um produto aparece no máximo 2 vezes
   const cont: Record<string, number> = {}

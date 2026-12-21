@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react'
 import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, Cell, PieChart, Pie, AreaChart, Area,
 } from 'recharts'
-import { DollarSign, ShoppingCart, Boxes, CheckCircle2, AlertTriangle, Star, CalendarDays, Loader2 } from 'lucide-react'
+import { DollarSign, ShoppingCart, Boxes, CheckCircle2, AlertTriangle, Star, Loader2 } from 'lucide-react'
 import { api } from '../lib/api'
 import { brl, num, pct } from '../lib/format'
 import { Card, Kpi, Badge, Spinner, SectionTitle } from '../components/ui'
+import { useFiltro, mkNome, dataBR as dataLongaG, dataCurta as dataCurtaG } from '../lib/filtro'
 
 const COLORS = ['#6474ff', '#22c55e', '#f59e0b', '#38bdf8', '#f43f5e']
 
@@ -13,23 +14,20 @@ export function Dashboard({ onPend }: { onPend: (n: number) => void }) {
   const [d, setD] = useState<any>(null)
   const [err, setErr] = useState('')
   const [sp, setSp] = useState<any>(null)
-  const [per, setPer] = useState<Periodo>(() => lerPeriodo())
+  const f = useFiltro()
   const [pv, setPv] = useState<any>(null)
   const [pvErr, setPvErr] = useState('')
   const [pvLoad, setPvLoad] = useState(false)
 
   useEffect(() => {
-    const [de, ate] = intervalo(per)
-    if (per.p === 'custom' && (!de || !ate)) return
-    localStorage.setItem('dash_periodo', JSON.stringify(per))
     setPvLoad(true); setPvErr('')
     let vivo = true
-    api.vendas(de || undefined, ate || undefined)
+    api.vendas(f.de || undefined, f.ate || undefined, f.mk)
       .then((r) => { if (vivo) setPv(r) })
       .catch((e) => { if (vivo) setPvErr(e.message) })
       .finally(() => { if (vivo) setPvLoad(false) })
     return () => { vivo = false }
-  }, [per.p, per.de, per.ate])
+  }, [f.de, f.ate, f.mk])
 
   useEffect(() => {
     api.saudeShopee().then(setSp).catch((e) => setSp({ error: e.message }))
@@ -49,7 +47,7 @@ export function Dashboard({ onPend }: { onPend: (n: number) => void }) {
   // só compara se o período anterior está todo dentro da base (senão a comparação engana)
   const comp = pv && pv.anterior && pv.base && pv.anterior.de >= pv.base.de ? pv.anterior : null
   const MKN: Record<string, string> = { MERCADO_LIVRE: 'Mercado Livre', SHOPEE: 'Shopee', TIKTOK_SHOP: 'TikTok Shop' }
-  const CORC: Record<string, string> = { 'Mercado Livre': '#6474ff', Shopee: '#22c55e', 'TikTok Shop': '#f59e0b' }
+  const CORC: Record<string, string> = { 'Mercado Livre': '#f2c14e', Shopee: '#ff6a3d', 'TikTok Shop': '#22d3ee' } // mesmas cores do filtro global
   const canais = (pv
     ? (pv.canal || []).map((c: any) => ({ name: MKN[c.mk] || c.mk, value: Number(c.qtd), receita: Number(c.receita) }))
     : [{ name: 'Mercado Livre', value: Number(v.ml) }, { name: 'Shopee', value: Number(v.shopee) }]
@@ -60,21 +58,30 @@ export function Dashboard({ onPend }: { onPend: (n: number) => void }) {
   const abc = ((pv ? pv.abc : d.abc) || []).map((x: any) => ({ name: `Classe ${x.classe}`, receita: Number(x.receita), n: x.n }))
   const top = (pv ? pv.top : d.top) || []
   const serie = (pv?.serie || []).map((x: any) => ({ dia: x.dia, receita: Number(x.receita), pedidos: Number(x.pedidos) }))
-  const anunciosAtivos = (d.reputacao || []).reduce((s: number, r: any) => s + (Number(r.ativos) || 0), 0)
+  const ativosML = (d.reputacao || []).reduce((s: number, r: any) => s + (Number(r.ativos) || 0), 0)
+  const ativosSh = (sp?.contas || []).reduce((s: number, r: any) => s + (Number(r.ativos) || 0), 0)
+  const anunciosAtivos = f.mk === 'ML' ? ativosML : f.mk === 'Shopee' ? ativosSh : f.mk === 'TikTok' ? 0 : ativosML + ativosSh
+  const ativosSub = f.mk === 'ML' ? 'Mercado Livre · Nitron + Mundo UD' : f.mk === 'Shopee' ? 'Shopee · Nitron + Mundo UD' : f.mk === 'TikTok' ? 'TikTok Shop: sem contagem pela API' : `ML ${num(ativosML)} · Shopee ${ativosSh ? num(ativosSh) : '…'}`
+  const verML = f.mk === 'todos' || f.mk === 'ML', verSh = f.mk === 'todos' || f.mk === 'Shopee'
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-xl font-bold text-white">Visão geral</h1>
-        <p className="text-sm text-slate-400">Dados ao vivo do hub · Nitron + Mundo UD</p>
+        <p className="text-sm text-slate-400">Dados ao vivo do hub · Nitron + Mundo UD · <span className="text-slate-300">{f.mk === 'todos' ? 'todos os canais' : mkNome(f.mk)}</span> · {f.rotulo}</p>
       </div>
 
-      <FiltroPeriodo per={per} setPer={setPer} pv={pv} load={pvLoad} err={pvErr} />
+      {(pvLoad || pvErr) && (
+        <div className="flex items-center gap-2 text-xs text-slate-400">
+          {pvLoad && <><Loader2 size={14} className="animate-spin" /> Atualizando para {f.mk === 'todos' ? 'todos os canais' : mkNome(f.mk)} · {f.rotulo}…</>}
+          {pvErr && <span className="text-rose-300">Erro ao filtrar: {pvErr}</span>}
+        </div>
+      )}
 
       <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         <Kpi label="Receita" value={brl(receita)} sub={<>{num(qtd)} unidades vendidas{comp && <Delta a={receita} b={Number(comp.receita)} />}</>} accent="emerald" icon={<DollarSign size={18} />} />
         <Kpi label="Pedidos" value={num(pedidos)} sub={<>Ticket médio {brl(ticket)}{comp && <Delta a={pedidos} b={Number(comp.pedidos)} />}</>} accent="sky" icon={<ShoppingCart size={18} />} />
-        <Kpi label="Anúncios ativos" value={anunciosAtivos ? num(anunciosAtivos) : '—'} sub="ML · Nitron + Mundo UD" accent="brand" icon={<Boxes size={18} />} />
+        <Kpi label="Anúncios ativos" value={anunciosAtivos ? num(anunciosAtivos) : '—'} sub={ativosSub} accent="brand" icon={<Boxes size={18} />} />
         <Kpi label="Aprovações pendentes" value={num(d.pendentes?.n)} sub={`${brl(d.pendentes?.impacto)} em impacto`} accent="amber" icon={<CheckCircle2 size={18} />} />
       </div>
 
@@ -152,9 +159,10 @@ export function Dashboard({ onPend }: { onPend: (n: number) => void }) {
       <div className="grid gap-4 lg:grid-cols-2">
         <Card className="p-5">
           <SectionTitle>Reputação das contas</SectionTitle>
-          <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Mercado Livre</div>
+          {f.mk === 'TikTok' && <div className="rounded-xl bg-white/[.03] p-3 text-sm text-slate-400">O TikTok Shop não oferece a saúde da conta pela API conectada. Veja no Seller Center do TikTok.</div>}
+          {verML && <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Mercado Livre</div>}
           <div className="space-y-3">
-            {(d.reputacao || []).map((r: any) => (
+            {(verML ? d.reputacao || [] : []).map((r: any) => (
               <div key={r.loja} className="flex items-center gap-3 rounded-xl bg-white/[.03] p-3">
                 <div className="grid h-9 w-9 place-items-center rounded-lg bg-brand-500/15 text-brand-300"><Star size={16} /></div>
                 <div>
@@ -171,7 +179,7 @@ export function Dashboard({ onPend }: { onPend: (n: number) => void }) {
               </div>
             ))}
           </div>
-          <SaudeShopee d={sp} />
+          {verSh && <SaudeShopee d={sp} />}
         </Card>
 
         <Card className="p-5">
@@ -293,65 +301,12 @@ function SaudeShopee({ d }: { d: any }) {
   )
 }
 
-// ---- Filtro de período (Visão geral) ----
-type Periodo = { p: '7d' | '30d' | 'mes' | 'mespass' | 'tudo' | 'custom'; de?: string; ate?: string }
-const PRESETS: { p: Periodo['p']; t: string }[] = [
-  { p: '7d', t: 'Últimos 7 dias' }, { p: '30d', t: 'Últimos 30 dias' }, { p: 'mes', t: 'Este mês' },
-  { p: 'mespass', t: 'Mês passado' }, { p: 'tudo', t: 'Toda a base' },
-]
-const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-function intervalo(per: Periodo): [string | null, string | null] {
-  const h = new Date(); const hoje = iso(h)
-  const menos = (n: number) => { const x = new Date(h); x.setDate(x.getDate() - n); return iso(x) }
-  // 7 e 30 dias = dias completos (até ontem), para a comparação com o período anterior ser justa
-  if (per.p === '7d') return [menos(7), menos(1)]
-  if (per.p === '30d') return [menos(30), menos(1)]
-  if (per.p === 'mes') return [iso(new Date(h.getFullYear(), h.getMonth(), 1)), hoje]
-  if (per.p === 'mespass') return [iso(new Date(h.getFullYear(), h.getMonth() - 1, 1)), iso(new Date(h.getFullYear(), h.getMonth(), 0))]
-  if (per.p === 'custom') return [per.de || null, per.ate || null]
-  return [null, null]
-}
-function lerPeriodo(): Periodo {
-  try { const x = JSON.parse(localStorage.getItem('dash_periodo') || ''); if (x && x.p) return x } catch { /* padrão */ }
-  return { p: '30d' }
-}
-const dataCurta = (s: string) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)}` : '')
-const dataLonga = (s: string) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}` : '')
+const dataCurta = dataCurtaG
+const dataLonga = dataLongaG
 
 function Delta({ a, b }: { a: number; b: number }) {
   if (!b) return null
   const d = (a - b) / b
   const up = d >= 0
   return <span className={`ml-1.5 font-semibold ${up ? 'text-emerald-400' : 'text-rose-400'}`} title="comparado ao período anterior de mesmo tamanho">{up ? '▲' : '▼'} {pct(Math.abs(d))}</span>
-}
-
-function FiltroPeriodo({ per, setPer, pv, load, err }: { per: Periodo; setPer: (p: Periodo) => void; pv: any; load: boolean; err: string }) {
-  const [de0, ate0] = intervalo(per)
-  const [de, setDe] = useState(per.de || de0 || '')
-  const [ate, setAte] = useState(per.ate || ate0 || '')
-  const min = pv?.base?.de || '2026-06-09'
-  const max = iso(new Date())
-  const aplicar = (d1: string, d2: string) => { if (d1 && d2) setPer({ p: 'custom', de: d1 <= d2 ? d1 : d2, ate: d1 <= d2 ? d2 : d1 }) }
-  return (
-    <div className="card flex flex-wrap items-center gap-2 p-3">
-      <CalendarDays size={16} className="ml-1 text-slate-400" />
-      {PRESETS.map((x) => (
-        <button key={x.p} onClick={() => { setPer({ p: x.p }); const [a, b] = intervalo({ p: x.p }); if (a && b) { setDe(a); setAte(b) } }}
-          className={`rounded-lg px-3 py-1.5 text-sm transition ${per.p === x.p ? 'bg-brand-500 text-white' : 'bg-white/5 text-slate-300 hover:bg-white/10'}`}>{x.t}</button>
-      ))}
-      <div className={`flex items-center gap-1.5 rounded-lg px-2 py-1 ${per.p === 'custom' ? 'bg-brand-500/15 ring-1 ring-brand-500/40' : 'bg-white/5'}`}>
-        <span className="text-xs text-slate-400">De</span>
-        <input type="date" value={de} min={min} max={max} onChange={(e) => { setDe(e.target.value); aplicar(e.target.value, ate) }}
-          className="rounded-md bg-transparent px-1 py-0.5 text-sm text-white [color-scheme:dark] focus:outline-none" />
-        <span className="text-xs text-slate-400">até</span>
-        <input type="date" value={ate} min={min} max={max} onChange={(e) => { setAte(e.target.value); aplicar(de, e.target.value) }}
-          className="rounded-md bg-transparent px-1 py-0.5 text-sm text-white [color-scheme:dark] focus:outline-none" />
-      </div>
-      <div className="ml-auto flex items-center gap-2 text-xs text-slate-400">
-        {load && <Loader2 size={14} className="animate-spin" />}
-        {err ? <span className="text-rose-300">Erro ao filtrar: {err}</span>
-          : pv && <span>{dataLonga(pv.de)} a {dataLonga(pv.ate)} · {pv.dias} dia{pv.dias === 1 ? '' : 's'}{pv.base && pv.de <= pv.base.de && <span className="text-slate-500"> · base começa em {dataLonga(pv.base.de)}</span>}</span>}
-      </div>
-    </div>
-  )
 }

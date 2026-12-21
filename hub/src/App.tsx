@@ -15,6 +15,7 @@ import { IA } from './pages/IA'
 import { Financeiro } from './pages/Financeiro'
 import { Conteudo } from './pages/Conteudo'
 import { Integracoes } from './pages/Integracoes'
+import { FiltroProvider } from './lib/filtro'
 
 export default function App() {
   const [authed, setAuthed] = useState(!!getKey())
@@ -30,6 +31,7 @@ export default function App() {
   if (!authed) return <Login onOk={() => setAuthed(true)} />
 
   return (
+    <FiltroProvider>
     <Shell tab={tab} setTab={(t: Tab) => { setNav(null); setTab(t) }} pendentes={pend} onLogout={() => { clearKey(); setAuthed(false) }}>
       {nav && nav.tab === tab && nav.p?.origem && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand-500/30 bg-brand-500/10 px-4 py-2.5 text-sm text-slate-200">
@@ -51,5 +53,6 @@ export default function App() {
       {tab === 'aprovacoes' && <Aprovacoes onPend={setPend} />}
       {tab === 'ads' && <Ads />}
     </Shell>
+    </FiltroProvider>
   )
 }
