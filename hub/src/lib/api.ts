@@ -27,7 +27,7 @@ export const api = {
   decidir: (id: string, decisao: 'aprovar' | 'recusar', por = 'cockpit') =>
     req('decidir', { method: 'POST', body: { id, decisao, por } }),
   relatorio: () => req('relatorio'),
-  ads: () => req('ads'),
+  ads: (de?: string | null, ate?: string | null) => req(`ads${de && ate ? `&de=${de}&ate=${ate}` : ''}`),
   adsCheck: (loja = 'Mundo UD') => req(`ads_check&loja=${encodeURIComponent(loja)}`),
   adsAcao: (payload: { loja?: string; acao: 'status' | 'budget' | 'criar'; campaign_id?: string; status?: string; budget?: number; nome?: string; roas_target?: number }) =>
     req('ads_acao', { method: 'POST', body: payload }),
@@ -180,6 +180,19 @@ export const api = {
     const r = await fetch('https://bwbeieumxcuomtrvlqxs.supabase.co/functions/v1/hub-acao?r=situacao', { headers: { 'x-hub-key': getKey() } })
     const j = await r.json().catch(() => ({ error: 'resposta inválida' }))
     if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status })
+    return j
+  },
+  shopeeSac: async (aba: string, loja = 'todas') => {
+    const r = await fetch(`https://bwbeieumxcuomtrvlqxs.supabase.co/functions/v1/hub-shopee?r=sac&aba=${aba}&loja=${encodeURIComponent(loja)}`, { headers: { 'x-hub-key': getKey() } })
+    const j = await r.json().catch(() => ({ error: 'resposta inválida' }))
+    if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status })
+    return j
+  },
+  // sem confirmar = prévia (nada é enviado); confirmar=true envia ao comprador na Shopee
+  shopeeResponder: async (p: { tipo: 'chat' | 'avaliacao'; loja: string; alvo: string; texto: string; confirmar?: boolean }) => {
+    const r = await fetch('https://bwbeieumxcuomtrvlqxs.supabase.co/functions/v1/hub-shopee?r=responder', { method: 'POST', headers: { 'x-hub-key': getKey(), 'Content-Type': 'application/json' }, body: JSON.stringify(p) })
+    const j = await r.json().catch(() => ({ error: 'resposta inválida' }))
+    if (!r.ok) throw Object.assign(new Error(j.msg || j.error || `HTTP ${r.status}`), { status: r.status })
     return j
   },
   saudeShopee: async () => {

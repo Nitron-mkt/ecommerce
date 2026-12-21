@@ -1,6 +1,7 @@
 // hub-vendas: SO LEITURA. Numeros por periodo e marketplace para o filtro global da cabine.
 // Parametros comuns: de=YYYY-MM-DD&ate=YYYY-MM-DD (fuso de Sao Paulo, inclusivas; sem datas = toda a base) e mk=todos|ML|Shopee|TikTok.
 // ?r=vendas (padrao) -> Visao geral | ?r=fin -> Financeiro (margem de contribuicao, mesma regra do hub-fin) | ?r=log -> Logistica (cobertura pelo ritmo do periodo)
+// ?r=intel -> Inteligencia: crescimento por canal (periodo x anterior), unidades por dia e canal, curva ABC, acelerando/desacelerando e demanda projetada
 // Devolve: kpis do periodo + do periodo anterior de mesmo tamanho, por canal, por empresa, serie diaria, curva ABC e top produtos.
 // Fonte: anymarket_pedido + anymarket_pedido_item (mesma regra da v_vendas_ref: ignora cancelados; receita = total do item, ou gross).
 import { Client } from 'https://deno.land/x/postgres@v0.19.3/mod.ts';
@@ -77,6 +78,26 @@ Deno.serve(async(req)=>{
           CASE WHEN sit IN ('ruptura','baixo') THEN GREATEST(round((vel_dia*60 - est)::numeric,0),0)::float ELSE 0 END repor
         FROM s WHERE ${cond} ORDER BY ${ordem} LIMIT ${limit} OFFSET ${offset}`,args})).rows;
       return J({de, ate, dias, mk:mkP, resumo, sit, total:totalRow.n, offset, limit, itens});
+    }
+    if(r==='intel'){
+      const CMP=`WITH x AS (SELECT p.marketplace mk, i.referencia ref, i.titulo tit, COALESCE(i.amount,0) q, COALESCE(i.total,i.gross,0) rec, ${DIA} dia
+          FROM anymarket_pedido p JOIN anymarket_pedido_item i ON i.pedido_id=p.id
+          WHERE p.status NOT IN ('CANCELED','CANCELLED') AND ${DIA} BETWEEN $4::date AND $2::date AND ($3::text IS NULL OR p.marketplace=$3::text))`;
+      const A=[de,ate,mkCode,pDe,pAte];
+      const cresc=(await c.queryObject({text:`${CMP} SELECT mk, COALESCE(sum(q) FILTER (WHERE dia>=$1::date),0)::float atual, COALESCE(sum(q) FILTER (WHERE dia<=$5::date),0)::float ant FROM x GROUP BY mk ORDER BY atual DESC`,args:A})).rows as any[];
+      for(const w of cresc){ const a=Number(w.atual), b=Number(w.ant); w.var = b>=5 ? Math.round((a-b)/b*100) : null; }
+      const diasRows=(await c.queryObject({text:`${CTE} SELECT dia::text dia, COALESCE(sum(q) FILTER (WHERE mk='MERCADO_LIVRE'),0)::float ml, COALESCE(sum(q) FILTER (WHERE mk='SHOPEE'),0)::float shopee, COALESCE(sum(q) FILTER (WHERE mk='TIKTOK_SHOP'),0)::float tiktok FROM it GROUP BY dia ORDER BY dia`,args:[de,ate,mkCode]})).rows;
+      const abc=(await c.queryObject({text:`${CTE}, r AS (SELECT ref, sum(rec) rec FROM it WHERE ref IS NOT NULL GROUP BY ref),
+          k AS (SELECT ref, rec, 100.0*sum(rec) OVER (ORDER BY rec DESC, ref)/NULLIF(sum(rec) OVER (),0) cum FROM r)
+        SELECT CASE WHEN cum<=80 THEN 'A' WHEN cum<=95 THEN 'B' ELSE 'C' END classe, count(*)::int n, COALESCE(sum(rec),0)::float receita FROM k GROUP BY 1 ORDER BY 1`,args:[de,ate,mkCode]})).rows;
+      const mov=(await c.queryObject({text:`${CMP}, m AS (SELECT ref r, max(left(tit,40)) t, COALESCE(sum(q) FILTER (WHERE dia>=$1::date),0) u, COALESCE(sum(q) FILTER (WHERE dia<=$5::date),0) ua FROM x WHERE ref IS NOT NULL GROUP BY ref)
+        SELECT r, t, (u-ua)::float d, u::float u, ua::float ua FROM m ORDER BY (u-ua) DESC`,args:A})).rows as any[];
+      const acel=mov.filter(x=>Number(x.d)>0).slice(0,6), desac=mov.filter(x=>Number(x.d)<0).slice(-6).reverse();
+      const proj=(await c.queryObject({text:`${CTE} SELECT it.ref referencia, round((sum(q)/${dias}::float*30)::numeric,0)::float proj, COALESCE((SELECT title FROM anymarket_sku s WHERE s.referencia=it.ref LIMIT 1), max(it.ref)) titulo
+        FROM it WHERE ref IS NOT NULL GROUP BY it.ref ORDER BY sum(q) DESC LIMIT 8`,args:[de,ate,mkCode]})).rows;
+      const totq=(await c.queryObject({text:`${CTE} SELECT COALESCE(sum(q),0)::float q FROM it`,args:[de,ate,mkCode]})).rows[0] as any;
+      return J({de, ate, dias, mk:mkP, base, anterior:{de:pDe, ate:pAte}, crescimento:cresc, dias_canal:diasRows, abc,
+        previsao:{total_30d:Math.round(Number(totq.q)/dias*30), acelerando:acel, desacelerando:desac, top:proj}});
     }
     const kpi=async(a:string,b:string)=>(await c.queryObject({text:`${CTE} SELECT COALESCE(sum(rec),0)::float receita, count(DISTINCT pid)::int pedidos, COALESCE(sum(q),0)::float qtd FROM it`,args:[a,b,mkCode]})).rows[0];
     const atual=await kpi(de!,ate!); const anterior=await kpi(pDe,pAte);

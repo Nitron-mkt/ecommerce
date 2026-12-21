@@ -52,7 +52,13 @@ Deno.serve(async(req)=>{
     if(r==='relatorio'){ const rel=(await c.queryObject`SELECT dia,gerado_em,corpo,metricas FROM squad_relatorio ORDER BY dia DESC LIMIT 1`).rows[0]||null; return J({relatorio:rel}); }
     if(r==='ads'){
       const lojas=(await c.queryObject`SELECT loja, ml_user_id::text uid, access_token FROM ml_conta_token ORDER BY loja`).rows as any[];
-      const de=D(29), ate=D(0); const contas:any[]=[];
+      // periodo do filtro global da cabine (de/ate YYYY-MM-DD); sem datas = ultimos 30 dias. O Mercado Ads aceita no maximo 90 dias para tras.
+      const okD=(x:string|null)=>!!x&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&!isNaN(Date.parse(x));
+      let de=url.searchParams.get('de'), ate=url.searchParams.get('ate'); let ajustado=false;
+      if(!okD(de)||!okD(ate)){ de=D(29); ate=D(0); }
+      if(de!>ate!) [de,ate]=[ate,de];
+      if(de!<D(89)){ de=D(89); ajustado=true; } if(ate!>D(0)) ate=D(0);
+      const contas:any[]=[];
       for(const l of lojas){
         const adv=await mlGet('https://api.mercadolibre.com/advertising/advertisers?product_id=PADS',l.access_token,{'api-version':'1'});
         let advertiser:any=null, erro:any=null, campanhas:any[]=[];
@@ -66,7 +72,7 @@ Deno.serve(async(req)=>{
         contas.push({loja:l.loja, advertiser, erro, periodo:{de,ate}, resumo:{gasto:tot.cost, vendas:tot.vendas, roas:tot.cost?tot.vendas/tot.cost:null, acos:tot.vendas?tot.cost/tot.vendas*100:null, campanhas:campanhas.length}, campanhas});
       }
       const prop=(await c.queryObject`SELECT id::text,criado_em,conta,marketplace,referencia,titulo,motivo,acao_sugerida,impacto_rs::float impacto_rs,status FROM squad_acao WHERE (tipo ILIKE '%ads%' OR acao_sugerida ILIKE '%ads%' OR acao_sugerida ILIKE '%public%' OR motivo ILIKE '%ads%') AND status='pendente' ORDER BY impacto_rs DESC NULLS LAST LIMIT 40`).rows;
-      return J({periodo:{de,ate}, contas, propostas_ads:prop});
+      return J({periodo:{de,ate,ajustado}, contas, propostas_ads:prop});
     }
     if(r==='ads_check'){
       const loja=url.searchParams.get('loja')||'Mundo UD'; const ctx=await lojaCtx(c,loja);

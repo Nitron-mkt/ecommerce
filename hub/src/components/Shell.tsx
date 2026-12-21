@@ -16,10 +16,10 @@ export const SUPORTE: Record<Tab, Suporte> = {
   aprovacoes: { data: 'filtra pela data em que a proposta foi criada', mk: true },
   produtos: { data: 'o catálogo mostra a situação de agora — o período não se aplica', mk: true },
   precificacao: { data: 'os preços são os de agora — o período não se aplica', mk: true },
-  sac: { data: 'mostra o que está em aberto agora — o período não se aplica', mk: 'o SAC da cabine cobre só o Mercado Livre' },
-  ads: { data: 'mostra os últimos 30 dias do Mercado Ads', mk: 'Publicidade cobre só o Mercado Ads (Mercado Livre)' },
+  sac: { data: 'mostra o que está em aberto agora — o período não se aplica', mk: 'Mercado Livre (perguntas e reclamações) e Shopee (chat, avaliações e devoluções); TikTok Shop ainda não' },
+  ads: { data: true, mk: 'Publicidade cobre só o Mercado Ads (Mercado Livre)' },
   afiliados: { data: 'mostra a base de criadores de agora — o período não se aplica', mk: 'Afiliados & Criadores é só do TikTok Shop' },
-  inteligencia: { data: 'visão consolidada (cada bloco tem a sua janela)', mk: 'visão consolidada de todos os canais' },
+  inteligencia: { data: 'crescimento, vendas por dia, ABC e previsão seguem o período (metas = mês corrente; radar = situação de agora)', mk: 'reputação, Buy Box e reclamações são do Mercado Livre' },
   ia: { data: 'não se aplica', mk: 'não se aplica' },
   integracoes: { data: 'não se aplica', mk: 'não se aplica' },
 }

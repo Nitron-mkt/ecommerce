@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Megaphone, Info, TrendingUp, Target, Wallet, AlertTriangle, Plus, Pause, Play, Lock, X } from 'lucide-react'
 import { api } from '../lib/api'
+import { useFiltro, dataBR } from '../lib/filtro'
 import { brl, brlCents, num } from '../lib/format'
 import { Card, Badge, Spinner, SectionTitle, Kpi, AvisoCanal } from '../components/ui'
 
@@ -13,11 +14,14 @@ export function Ads() {
   const [form, setForm] = useState({ nome: '', budget: 50, roas_target: 10 })
   const [msg, setMsg] = useState('')
 
+  const f = useFiltro()
+  const [carregando, setCarregando] = useState(false)
   function load() {
-    api.ads().then(setD).catch((e) => setErr(e.message))
-    api.adsCheck('Mundo UD').then((r) => setWrite({ pode: !!r.pode_escrever, motivo: r.motivo })).catch(() => setWrite({ pode: false }))
+    setCarregando(true)
+    api.ads(f.de, f.ate).then(setD).catch((e) => setErr(e.message)).finally(() => setCarregando(false))
   }
-  useEffect(load, [])
+  useEffect(() => { api.adsCheck('Mundo UD').then((r) => setWrite({ pode: !!r.pode_escrever, motivo: r.motivo })).catch(() => setWrite({ pode: false })) }, [])
+  useEffect(load, [f.de, f.ate])
 
   async function toggle(loja: string, c: any) {
     setBusy(c.id); setMsg('')
@@ -54,7 +58,8 @@ export function Ads() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-white">Publicidade · Mercado Ads</h1>
-          <p className="text-sm text-slate-400">Product Ads ao vivo · últimos 30 dias ({d.periodo?.de} a {d.periodo?.ate})</p>
+          <p className="text-sm text-slate-400">Product Ads ao vivo · {dataBR(d.periodo?.de)} a {dataBR(d.periodo?.ate)}{carregando && ' · atualizando…'}</p>
+          {d.periodo?.ajustado && <p className="text-xs text-amber-300">O Mercado Ads só guarda os últimos 90 dias — o início foi ajustado para {dataBR(d.periodo?.de)}.</p>}
         </div>
         <button onClick={() => podeEscrever && setNovo((v) => !v)} disabled={!podeEscrever}
           className={podeEscrever ? 'btn-primary' : 'btn-ghost cursor-not-allowed opacity-50'} title={podeEscrever ? '' : 'Escrita bloqueada pelo Mercado Ads'}>

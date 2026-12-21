@@ -4,6 +4,7 @@ import { TrendingUp, Bot, Star, AlertTriangle, Zap, Activity, Trophy, Lightbulb,
 import { api } from '../lib/api'
 import { brl, num, pct, timeAgo } from '../lib/format'
 import { Card, Badge, Kpi, Spinner, SectionTitle } from '../components/ui'
+import { useFiltro, mkNome } from '../lib/filtro'
 
 const CANAL: Record<string, { l: string; c: string }> = {
   MERCADO_LIVRE: { l: 'Mercado Livre', c: '#f2c14e' }, SHOPEE: { l: 'Shopee', c: '#ff6a3d' }, TIKTOK_SHOP: { l: 'TikTok', c: '#22d3ee' },
@@ -45,7 +46,10 @@ export function Inteligencia({ ir }: { ir?: (t: any, p: any) => void } = {}) {
   const [skuData, setSkuData] = useState<any>(null)
   const [skuLoad, setSkuLoad] = useState(false)
 
+  const f = useFiltro()
+  const [it, setIt] = useState<any>(null) // números de vendas do período e canal escolhidos (hub-vendas?r=intel)
   useEffect(() => { api.intelPanorama().then(setD).catch((e) => setErr(e.message)) }, [])
+  useEffect(() => { let vivo = true; setIt(null); api.vendas(f.de || undefined, f.ate || undefined, f.mk, 'intel').then((r) => { if (vivo) setIt(r) }).catch(() => {}); return () => { vivo = false } }, [f.de, f.ate, f.mk])
   useEffect(() => { api.concoStatus().then(setBb).catch(() => {}) }, [])
   useEffect(() => { api.scrapeStatus().then(setScrape).catch(() => {}) }, [])
   useEffect(() => { api.cmdRadar().then(setRadar).catch(() => {}) }, [])
@@ -90,13 +94,20 @@ export function Inteligencia({ ir }: { ir?: (t: any, p: any) => void } = {}) {
   if (err) return <div className="card p-6 text-rose-400">Erro: {err}</div>
   if (!d) return <Spinner label="Montando o panorama…" />
 
-  const wow = d.desempenho?.wow || []
-  const dias = [...(d.desempenho?.dias || [])].reverse().map((x: any) => ({ dia: x.dia, ML: Number(x.ml), Shopee: Number(x.shp), TikTok: Number(x.tt), tot: Number(x.tot) }))
+  // crescimento, vendas/dia, ABC e previsão seguem o filtro global (período + canal)
+  const wow = (it?.crescimento || []).map((w: any) => ({ mp: w.mk, atual: Number(w.atual), ant: Number(w.ant), var: w.var }))
+  const dias = (it?.dias_canal || []).map((x: any) => ({ dia: `${x.dia.slice(8, 10)}/${x.dia.slice(5, 7)}`, ML: Number(x.ml), Shopee: Number(x.shopee), TikTok: Number(x.tiktok) }))
+  const mlOk = f.mk === 'todos' || f.mk === 'ML'
+  const verBar = (k: string) => f.mk === 'todos' || (k === 'ML' && f.mk === 'ML') || (k === 'Shopee' && f.mk === 'Shopee') || (k === 'TikTok' && f.mk === 'TikTok')
+  // alertas do radar que vêm do Mercado Livre (perguntas, reputação, envios, catálogo) somem quando o filtro é outro canal
+  const alertaML = (a: any) => ['sac', 'reputacao', 'logistica', 'concorrencia'].includes(a.cat)
+  const alertas = (radar?.alertas || []).filter((a: any) => mlOk || !alertaML(a))
+  const perTxt = `${f.mk === 'todos' ? 'todos os canais' : mkNome(f.mk)} · ${f.rotulo}`
   const sq = d.squad || {}
-  const abc = (d.abc || []).map((a: any) => ({ name: `Classe ${a.classe}`, receita: Number(a.receita), n: a.n }))
+  const abc = ((it ? it.abc : d.abc) || []).map((a: any) => ({ name: `Classe ${a.classe}`, receita: Number(a.receita), n: a.n }))
   const ABCCOLORS = ['#6474ff', '#22c55e', '#f59e0b']
   const conco = d.concorrencia || {}
-  const prev = d.previsao || {}
+  const prev = it?.previsao || {}
 
   return (
     <div className="space-y-6">
@@ -123,10 +134,11 @@ export function Inteligencia({ ir }: { ir?: (t: any, p: any) => void } = {}) {
       <div>
         <SectionTitle right={radar?.gerado_em ? <span className="text-xs text-slate-500">varrido há {timeAgo(radar.gerado_em)}</span> : null}><span className="inline-flex items-center gap-1"><Radar size={14} className="text-brand-300" /> Radar — o que exige ação agora</span></SectionTitle>
         {!radar && <div className="card p-4 text-sm text-slate-500">Varrendo a operação…</div>}
-        {radar && (radar.alertas || []).length === 0 && <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/[.06] p-4 text-sm text-emerald-300">Tudo sob controlo — nenhum alerta crítico agora.</div>}
-        {radar && (radar.alertas || []).length > 0 && (
+        {radar && alertas.length === 0 && <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/[.06] p-4 text-sm text-emerald-300">Tudo sob controlo — nenhum alerta crítico agora.</div>}
+        {radar && !mlOk && (radar.alertas || []).length > alertas.length && <div className="mb-2 text-xs text-slate-500">{(radar.alertas || []).length - alertas.length} alerta(s) do Mercado Livre escondido(s) pelo filtro de canal.</div>}
+        {radar && alertas.length > 0 && (
           <div className="grid gap-2 sm:grid-cols-2">
-            {radar.alertas.map((a: any, i: number) => {
+            {alertas.map((a: any, i: number) => {
               const sevC = a.sev === 'alto' ? '#f43f5e' : a.sev === 'medio' ? '#f59e0b' : '#64748b'
               const dst = destino(a)
               const clicar = () => { if (dst.url) window.open(dst.url, '_blank', 'noopener'); else if (dst.secao) { document.getElementById(dst.secao)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); if (!rec && !recLoad) carregarReclam() } else if (dst.tab && ir) ir(dst.tab, dst.p); }
@@ -174,7 +186,7 @@ export function Inteligencia({ ir }: { ir?: (t: any, p: any) => void } = {}) {
 
       {/* CRESCIMENTO */}
       <div>
-        <SectionTitle right={d.gerado_em ? <span className="text-xs text-slate-500">atualizado há {timeAgo(d.gerado_em)}</span> : null}>Crescimento — semana vs anterior (unidades)</SectionTitle>
+        <SectionTitle right={<span className="text-xs text-slate-500">{perTxt}</span>}>Crescimento — período vs anterior de mesmo tamanho (unidades)</SectionTitle>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           {wow.map((w: any) => {
             const meta = CANAL[w.mp] || { l: w.mp, c: '#64748b' }
@@ -184,9 +196,9 @@ export function Inteligencia({ ir }: { ir?: (t: any, p: any) => void } = {}) {
                 <div className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full" style={{ background: meta.c }} /><span className="text-sm font-semibold text-slate-200">{meta.l}</span></div>
                 <div className="mt-1.5 flex items-end gap-2">
                   <span className="text-2xl font-extrabold text-white">{num(w.atual)}</span>
-                  <span className={`mb-1 text-sm font-bold ${up ? 'text-emerald-400' : 'text-rose-400'}`}>{up ? '+' : ''}{w.var}%</span>
+                  {w.var != null ? <span className={`mb-1 text-sm font-bold ${up ? 'text-emerald-400' : 'text-rose-400'}`}>{up ? '+' : ''}{w.var}%</span> : <span className="mb-1 text-xs text-slate-500">sem base comparável</span>}
                 </div>
-                <div className="text-xs text-slate-500">semana anterior: {num(w.ant)}</div>
+                <div className="text-xs text-slate-500">período anterior: {num(w.ant)}</div>
               </Card>
             )
           })}
@@ -196,14 +208,14 @@ export function Inteligencia({ ir }: { ir?: (t: any, p: any) => void } = {}) {
       {/* VENDAS/DIA */}
       {dias.length > 0 && (
         <Card className="p-5">
-          <SectionTitle>Vendas por dia (unidades · por canal)</SectionTitle>
+          <SectionTitle right={<span className="text-xs text-slate-500">{perTxt}</span>}>Vendas por dia (unidades · por canal)</SectionTitle>
           <ResponsiveContainer width="100%" height={200}>
             <BarChart data={dias} margin={{ left: 0, right: 8, top: 8 }}>
               <XAxis dataKey="dia" stroke="#64748b" fontSize={11} tickLine={false} axisLine={false} />
               <Tooltip cursor={{ fill: 'rgba(255,255,255,.04)' }} contentStyle={{ background: '#121829', border: '1px solid rgba(255,255,255,.08)', borderRadius: 12 }} formatter={(v: any, n: any) => [num(v), n]} />
-              <Bar dataKey="ML" stackId="a" fill="#f2c14e" />
-              <Bar dataKey="Shopee" stackId="a" fill="#ff6a3d" />
-              <Bar dataKey="TikTok" stackId="a" fill="#22d3ee" radius={[6, 6, 0, 0]} />
+              {verBar('ML') && <Bar dataKey="ML" stackId="a" fill="#f2c14e" />}
+              {verBar('Shopee') && <Bar dataKey="Shopee" stackId="a" fill="#ff6a3d" />}
+              {verBar('TikTok') && <Bar dataKey="TikTok" stackId="a" fill="#22d3ee" radius={[6, 6, 0, 0]} />}
             </BarChart>
           </ResponsiveContainer>
           <div className="flex gap-4 text-xs text-slate-400">
@@ -261,9 +273,10 @@ export function Inteligencia({ ir }: { ir?: (t: any, p: any) => void } = {}) {
       {/* REPUTAÇÃO + ABC */}
       <div className="grid gap-4 lg:grid-cols-2">
         <Card className="p-5">
-          <SectionTitle>Reputação & Buy Box</SectionTitle>
+          <SectionTitle>Reputação & Buy Box{mlOk ? '' : ' (Mercado Livre)'}</SectionTitle>
+          {!mlOk && <div className="mb-2 text-xs text-slate-500">A reputação e o Buy Box são do Mercado Livre. {f.mk === 'Shopee' ? 'A saúde da conta Shopee está na Visão geral.' : 'O TikTok Shop não oferece esse dado pela API.'}</div>}
           <div className="space-y-2">
-            {(d.reputacao || []).map((r: any) => {
+            {(mlOk ? d.reputacao || [] : []).map((r: any) => {
               const c = LVL[r.level] || '#64748b'
               return (
                 <div key={r.loja} className="flex items-center gap-3 rounded-xl bg-white/[.03] p-3">
@@ -279,7 +292,7 @@ export function Inteligencia({ ir }: { ir?: (t: any, p: any) => void } = {}) {
           </div>
         </Card>
         <Card className="p-5">
-          <SectionTitle right={<span className="text-xs text-slate-500">concentração</span>}>Curva ABC — receita</SectionTitle>
+          <SectionTitle right={<span className="text-xs text-slate-500">{perTxt}</span>}>Curva ABC — receita</SectionTitle>
           <ResponsiveContainer width="100%" height={170}>
             <BarChart data={abc}>
               <XAxis dataKey="name" stroke="#64748b" fontSize={11} tickLine={false} axisLine={false} />
@@ -349,7 +362,7 @@ export function Inteligencia({ ir }: { ir?: (t: any, p: any) => void } = {}) {
           <SectionTitle right={<span className="text-xs text-slate-500">~{num(prev.total_30d)} un/30d</span>}><span className="inline-flex items-center gap-1"><TrendingUp size={13} className="text-emerald-300" /> Previsão de demanda — próximos 30 dias</span></SectionTitle>
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <div className="mb-1 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-emerald-400"><ArrowUpRight size={12} /> acelerando (7d vs 7d)</div>
+              <div className="mb-1 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-emerald-400"><ArrowUpRight size={12} /> acelerando (período vs anterior)</div>
               {(prev.acelerando || []).map((x: any, i: number) => (
                 <div key={i} className="flex items-center gap-2 py-1 text-sm"><span className="min-w-0 flex-1 truncate text-slate-300">{x.t}</span><span className="shrink-0 text-xs font-bold text-emerald-400">+{num(x.d)}</span></div>
               ))}
@@ -371,7 +384,7 @@ export function Inteligencia({ ir }: { ir?: (t: any, p: any) => void } = {}) {
               ))}
             </div>
           </div>
-          <p className="mt-2 text-[11px] text-slate-500">Projeção pelo giro histórico por SKU; aceleração = unidades dos últimos 7 dias vs os 7 anteriores.</p>
+          <p className="mt-2 text-[11px] text-slate-500">Projeção pelo ritmo de vendas de {perTxt}; aceleração = unidades do período contra o período anterior de mesmo tamanho.</p>
         </Card>
       </div>
 
@@ -457,7 +470,7 @@ export function Inteligencia({ ir }: { ir?: (t: any, p: any) => void } = {}) {
       </Card>
 
       {/* RECLAMAÇÕES 60d (lazy) */}
-      <div id="sec-reclamacoes" className="scroll-mt-4"><Card className="p-5">
+      <div id="sec-reclamacoes" className="scroll-mt-4">{mlOk ? (<Card className="p-5">
         <div className="flex items-center justify-between">
           <SectionTitle><span className="inline-flex items-center gap-1"><Lightbulb size={13} className="text-brand-300" /> Reclamações 60 dias — o que trava o Buy Box</span></SectionTitle>
           {!rec && <button onClick={carregarReclam} disabled={recLoad} className="btn-ghost">{recLoad ? 'Analisando…' : 'Analisar (60d)'}</button>}
@@ -487,7 +500,7 @@ export function Inteligencia({ ir }: { ir?: (t: any, p: any) => void } = {}) {
           </div>
         )}
         {!rec && !recLoad && <p className="text-xs text-slate-500">Puxa as reclamações dos últimos 60 dias por causa e produto (leva ~30s). ~85% costuma ser expectativa — o conserto é foto de medida + descrição (aba Produtos).</p>}
-      </Card></div>
+      </Card>) : <Card className="p-5 text-sm text-slate-400">As reclamações (60 dias) vêm do Mercado Livre. Mude o filtro para "Todos" ou "Mercado Livre" para ver as causas.</Card>}</div>
     </div>
   )
 }
