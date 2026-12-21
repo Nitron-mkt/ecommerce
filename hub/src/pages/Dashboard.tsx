@@ -183,20 +183,7 @@ export function Dashboard({ onPend }: { onPend: (n: number) => void }) {
         </Card>
 
         <Card className="p-5">
-          <SectionTitle right={<span className="text-xs text-slate-500">por receita</span>}>Top produtos</SectionTitle>
-          <div className="space-y-1.5">
-            {top.length === 0 && <div className="py-6 text-center text-sm text-slate-500">Sem vendas no período.</div>}
-            {top.slice(0, 7).map((t: any, i: number) => (
-              <div key={t.referencia} className="flex items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-white/[.03]">
-                <span className="w-5 text-center text-xs font-bold text-slate-500">{i + 1}</span>
-                <div className="min-w-0">
-                  <div className="truncate text-sm text-slate-200">{t.titulo || t.referencia}</div>
-                  <div className="text-[11px] text-slate-500">{t.referencia} · {num(t.pedidos)} pedidos</div>
-                </div>
-                <div className="ml-auto font-semibold text-white">{brl(t.receita)}</div>
-              </div>
-            ))}
-          </div>
+          <TopProdutos pv={pv} topBase={top} />
         </Card>
       </div>
     </div>
@@ -309,4 +296,69 @@ function Delta({ a, b }: { a: number; b: number }) {
   const d = (a - b) / b
   const up = d >= 0
   return <span className={`ml-1.5 font-semibold ${up ? 'text-emerald-400' : 'text-rose-400'}`} title="comparado ao período anterior de mesmo tamanho">{up ? '▲' : '▼'} {pct(Math.abs(d))}</span>
+}
+
+// ---- Top produtos com filtro de marketplace no próprio quadro ----
+const TOP_MK: { v: 'todos' | 'ML' | 'Shopee' | 'TikTok'; l: string; cor: string; col: string; ped: string }[] = [
+  { v: 'todos', l: 'Todos', cor: '#94a3b8', col: 'receita', ped: 'pedidos' },
+  { v: 'ML', l: 'Mercado Livre', cor: '#f2c14e', col: 'r_ml', ped: 'p_ml' },
+  { v: 'Shopee', l: 'Shopee', cor: '#ff6a3d', col: 'r_shopee', ped: 'p_shopee' },
+  { v: 'TikTok', l: 'TikTok', cor: '#22d3ee', col: 'r_tiktok', ped: 'p_tiktok' },
+]
+function TopProdutos({ pv, topBase }: { pv: any; topBase: any[] }) {
+  const f = useFiltro()
+  const [local, setLocal] = useState<'todos' | 'ML' | 'Shopee' | 'TikTok'>('todos')
+  // se o filtro do topo já escolheu um canal, o quadro segue ele
+  const sel = f.mk !== 'todos' ? f.mk : local
+  const op = TOP_MK.find((x) => x.v === sel) || TOP_MK[0]
+  const lista: any[] = sel === 'todos' || f.mk !== 'todos' ? (pv ? pv.top : topBase) || [] : (pv?.top_mk?.[sel] || [])
+  const temSplit = lista.length > 0 && 'r_ml' in lista[0]
+  const em = sel === 'Shopee' ? 'na Shopee' : `no ${op.l}`
+  return (
+    <>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">Top produtos</div>
+        <div className="ml-auto flex rounded-lg bg-white/5 p-0.5 text-[12px]">
+          {TOP_MK.map((m) => {
+            const travado = f.mk !== 'todos' && m.v !== f.mk
+            return (
+              <button key={m.v} disabled={travado} onClick={() => setLocal(m.v)} title={travado ? `O filtro do topo está em ${f.mk === 'TikTok' ? 'TikTok Shop' : f.mk === 'ML' ? 'Mercado Livre' : f.mk}` : `Mais vendidos ${m.v === 'todos' ? 'no geral' : m.v === 'Shopee' ? 'na Shopee' : 'no ' + m.l}`}
+                className={`flex items-center gap-1 rounded-md px-2 py-1 font-medium transition ${sel === m.v ? 'bg-brand-500 text-white' : 'text-slate-300 hover:text-white'} disabled:opacity-30`}>
+                {m.v !== 'todos' && <span className="h-1.5 w-1.5 rounded-full" style={{ background: m.cor }} />}{m.l}
+              </button>
+            )
+          })}
+        </div>
+      </div>
+      <div className="space-y-1.5">
+        {lista.length === 0 && <div className="py-6 text-center text-sm text-slate-500">Sem vendas {sel === 'todos' ? '' : em + ' '}no período.</div>}
+        {lista.slice(0, 7).map((t: any, i: number) => {
+          const val = Number(t[op.col] ?? t.receita) || 0
+          const ped = Number(t[op.ped] ?? t.pedidos) || 0
+          const tot = Number(t.receita) || 0
+          return (
+            <div key={t.referencia} className="flex items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-white/[.03]">
+              <span className="w-5 text-center text-xs font-bold text-slate-500">{i + 1}</span>
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-sm text-slate-200">{t.titulo || t.referencia}</div>
+                <div className="flex items-center gap-2 text-[11px] text-slate-500">
+                  <span>{t.referencia} · {num(ped)} pedidos{sel !== 'todos' ? ` ${em}` : ''}</span>
+                  {temSplit && tot > 0 && (
+                    <span className="flex h-1.5 w-20 overflow-hidden rounded-full bg-white/5" title={`ML ${brl(t.r_ml)} · Shopee ${brl(t.r_shopee)} · TikTok ${brl(t.r_tiktok)}`}>
+                      {[['r_ml', '#f2c14e'], ['r_shopee', '#ff6a3d'], ['r_tiktok', '#22d3ee']].map(([k, c]) => <span key={k} style={{ width: `${(Number(t[k]) / tot) * 100}%`, background: c }} />)}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="text-right">
+                <div className="font-semibold text-white">{brl(val)}</div>
+                {sel !== 'todos' && tot > val && <div className="text-[10px] text-slate-500">{brl(tot)} em todos os canais</div>}
+              </div>
+            </div>
+          )
+        })}
+      </div>
+      {temSplit && <div className="mt-2 flex gap-3 text-[10px] text-slate-500"><span>barra = divisão da receita do produto:</span><span className="text-[#f2c14e]">ML</span><span className="text-[#ff6a3d]">Shopee</span><span className="text-[#22d3ee]">TikTok</span></div>}
+    </>
+  )
 }

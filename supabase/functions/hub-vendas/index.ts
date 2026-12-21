@@ -107,9 +107,17 @@ Deno.serve(async(req)=>{
     const abc=(await c.queryObject({text:`${CTE}, r AS (SELECT ref, sum(rec) rec FROM it WHERE ref IS NOT NULL GROUP BY ref),
         k AS (SELECT ref, rec, 100.0*sum(rec) OVER (ORDER BY rec DESC, ref)/NULLIF(sum(rec) OVER (),0) cum FROM r)
       SELECT CASE WHEN cum<=80 THEN 'A' WHEN cum<=95 THEN 'B' ELSE 'C' END classe, count(*)::int n, COALESCE(sum(rec),0)::float receita FROM k GROUP BY 1 ORDER BY 1`,args:[de,ate,mkCode]})).rows;
-    const top=(await c.queryObject({text:`${CTE} SELECT it.ref referencia, sum(rec)::float receita, count(DISTINCT pid)::int pedidos, sum(q)::float qtd,
+    // top produtos com a divisao por canal; top_mk = os 10 primeiros dentro de cada marketplace (filtro do proprio quadro)
+    const TOPQ=`SELECT it.ref referencia, sum(rec)::float receita, count(DISTINCT pid)::int pedidos, sum(q)::float qtd,
+        COALESCE(sum(rec) FILTER (WHERE mk='MERCADO_LIVRE'),0)::float r_ml, COALESCE(sum(rec) FILTER (WHERE mk='SHOPEE'),0)::float r_shopee, COALESCE(sum(rec) FILTER (WHERE mk='TIKTOK_SHOP'),0)::float r_tiktok,
+        COALESCE(count(DISTINCT pid) FILTER (WHERE mk='MERCADO_LIVRE'),0)::int p_ml, COALESCE(count(DISTINCT pid) FILTER (WHERE mk='SHOPEE'),0)::int p_shopee, COALESCE(count(DISTINCT pid) FILTER (WHERE mk='TIKTOK_SHOP'),0)::int p_tiktok,
         COALESCE((SELECT title FROM anymarket_sku s WHERE s.referencia=it.ref LIMIT 1),'') titulo
-      FROM it WHERE ref IS NOT NULL GROUP BY it.ref ORDER BY receita DESC LIMIT 10`,args:[de,ate,mkCode]})).rows;
-    return J({de, ate, dias, mk:mkP, base, anterior:{de:pDe, ate:pAte, ...anterior}, atual, canal, empresa, serie, abc, top});
+      FROM it WHERE ref IS NOT NULL GROUP BY it.ref`;
+    const top=(await c.queryObject({text:`${CTE} ${TOPQ} ORDER BY receita DESC LIMIT 10`,args:[de,ate,mkCode]})).rows;
+    const top_mk:Record<string,any[]>={};
+    for(const [k,col] of [['ML','r_ml'],['Shopee','r_shopee'],['TikTok','r_tiktok']] as const){
+      top_mk[k]=(await c.queryObject({text:`${CTE}, t AS (${TOPQ}) SELECT * FROM t WHERE ${col}>0 ORDER BY ${col} DESC LIMIT 10`,args:[de,ate,mkCode]})).rows;
+    }
+    return J({de, ate, dias, mk:mkP, base, anterior:{de:pDe, ate:pAte, ...anterior}, atual, canal, empresa, serie, abc, top, top_mk});
   }catch(e){ return J({error:String(e).slice(0,400)},500); } finally{ await c.end(); }
 });
