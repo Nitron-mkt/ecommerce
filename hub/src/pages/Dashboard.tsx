@@ -307,11 +307,23 @@ const TOP_MK: { v: 'todos' | 'ML' | 'Shopee' | 'TikTok'; l: string; cor: string;
 ]
 function TopProdutos({ pv, topBase }: { pv: any; topBase: any[] }) {
   const f = useFiltro()
-  const [local, setLocal] = useState<'todos' | 'ML' | 'Shopee' | 'TikTok'>('todos')
-  // se o filtro do topo já escolheu um canal, o quadro segue ele
-  const sel = f.mk !== 'todos' ? f.mk : local
+  // o quadro começa no canal do filtro do topo, mas os botões dele sempre funcionam (independentes do topo)
+  const [local, setLocal] = useState<'todos' | 'ML' | 'Shopee' | 'TikTok'>(f.mk)
+  useEffect(() => { setLocal(f.mk) }, [f.mk])
+  // quando o topo está num canal, os dados da página vêm só dele; para trocar de canal no quadro busca o período em todos os canais
+  const [todos, setTodos] = useState<any>(null)
+  useEffect(() => { setTodos(null) }, [f.de, f.ate])
+  useEffect(() => {
+    if (f.mk === 'todos' || local === f.mk || todos) return
+    let vivo = true
+    api.vendas(f.de || undefined, f.ate || undefined, 'todos').then((r) => { if (vivo) setTodos(r) }).catch(() => {})
+    return () => { vivo = false }
+  }, [local, f.mk, f.de, f.ate, todos])
+  const sel = local
   const op = TOP_MK.find((x) => x.v === sel) || TOP_MK[0]
-  const lista: any[] = sel === 'todos' || f.mk !== 'todos' ? (pv ? pv.top : topBase) || [] : (pv?.top_mk?.[sel] || [])
+  const fonte = f.mk === 'todos' ? pv : local === f.mk ? pv : todos
+  const carregando = !fonte
+  const lista: any[] = !fonte ? [] : sel === 'todos' ? fonte.top || [] : local === f.mk && f.mk !== 'todos' ? fonte.top || [] : fonte.top_mk?.[sel] || []
   const temSplit = lista.length > 0 && 'r_ml' in lista[0]
   const em = sel === 'Shopee' ? 'na Shopee' : `no ${op.l}`
   return (
@@ -320,10 +332,9 @@ function TopProdutos({ pv, topBase }: { pv: any; topBase: any[] }) {
         <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">Top produtos</div>
         <div className="ml-auto flex rounded-lg bg-white/5 p-0.5 text-[12px]">
           {TOP_MK.map((m) => {
-            const travado = f.mk !== 'todos' && m.v !== f.mk
             return (
-              <button key={m.v} disabled={travado} onClick={() => setLocal(m.v)} title={travado ? `O filtro do topo está em ${f.mk === 'TikTok' ? 'TikTok Shop' : f.mk === 'ML' ? 'Mercado Livre' : f.mk}` : `Mais vendidos ${m.v === 'todos' ? 'no geral' : m.v === 'Shopee' ? 'na Shopee' : 'no ' + m.l}`}
-                className={`flex items-center gap-1 rounded-md px-2 py-1 font-medium transition ${sel === m.v ? 'bg-brand-500 text-white' : 'text-slate-300 hover:text-white'} disabled:opacity-30`}>
+              <button key={m.v} onClick={() => setLocal(m.v)} title={`Mais vendidos ${m.v === 'todos' ? 'no geral' : m.v === 'Shopee' ? 'na Shopee' : 'no ' + m.l}`}
+                className={`flex items-center gap-1 rounded-md px-2 py-1 font-medium transition ${sel === m.v ? 'bg-brand-500 text-white' : 'text-slate-300 hover:text-white'}`}>
                 {m.v !== 'todos' && <span className="h-1.5 w-1.5 rounded-full" style={{ background: m.cor }} />}{m.l}
               </button>
             )
@@ -331,7 +342,8 @@ function TopProdutos({ pv, topBase }: { pv: any; topBase: any[] }) {
         </div>
       </div>
       <div className="space-y-1.5">
-        {lista.length === 0 && <div className="py-6 text-center text-sm text-slate-500">Sem vendas {sel === 'todos' ? '' : em + ' '}no período.</div>}
+        {carregando && <div className="py-6 text-center text-sm text-slate-500">Carregando…</div>}
+        {!carregando && lista.length === 0 && <div className="py-6 text-center text-sm text-slate-500">Sem vendas {sel === 'todos' ? '' : em + ' '}no período.</div>}
         {lista.slice(0, 7).map((t: any, i: number) => {
           const val = Number(t[op.col] ?? t.receita) || 0
           const ped = Number(t[op.ped] ?? t.pedidos) || 0
