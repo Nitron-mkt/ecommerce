@@ -40,6 +40,8 @@ Deno.serve(async(req)=>{
       if(encerrar&&it.status==='closed') return J({ok:true,ja_encerrado:true,antes});
       if(b.confirmar!==true) return J({modo:'previa',antes,patch,catalogo:it.catalog_listing===true});
       if(desc){
+        const old:any=await (await fetch(`https://api.mercadolibre.com/items/${b.item_id}/description`,{headers:H})).json().catch(()=>({}));
+        await c.queryObject({text:`INSERT INTO ml_item_attr_log (item_id,attrs,http,resposta) VALUES ($1,$2,$3,$4)`,args:[b.item_id,JSON.stringify({descricao_anterior:true}),0,String(old?.plain_text||'').slice(0,4000)]});
         const r=await fetch(`https://api.mercadolibre.com/items/${b.item_id}/description?api_version=2`,{method:'PUT',headers:H,body:JSON.stringify({plain_text:String(b.texto)})}); const tx=await r.text();
         await c.queryObject({text:`INSERT INTO ml_item_attr_log (item_id,attrs,http,resposta) VALUES ($1,$2,$3,$4)`,args:[b.item_id,JSON.stringify({descricao:String(b.texto).slice(0,300)}),r.status,tx.slice(0,400)]});
         return J({ok:r.status>=200&&r.status<300,http:r.status,antes,erro:r.status>=300?tx.slice(0,400):undefined});
