@@ -3,6 +3,7 @@
 //  - Só pega avaliações SEM resposta. 4–5★: agradecimento (textos alternados). 1–3★: pedido de desculpas + chamar no chat.
 //  - estrelas define quais notas responder (padrão [4,5]; para incluir ruins mande [1,2,3,4,5]).
 //  - previa: não envia nada, devolve contagem e amostra. Log em shopee_avaliacao_log.
+//  - modo "auto" (cron de hora em hora): sem senha, só roda se shopee_avaliacao_auto.ativo=true; usa estrelas/max_por_loja de lá.
 import { Client } from 'https://deno.land/x/postgres@v0.19.3/mod.ts';
 const DB = Deno.env.get('SUPABASE_DB_URL')!;
 const J = (o: any, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'Content-Type': 'application/json' } });
@@ -31,8 +32,14 @@ Deno.serve(async (req) => {
     const app1 = (await c.queryObject`SELECT state_secret FROM ml_oauth_app WHERE id=1`).rows[0] as any;
     if (!app1 || u.searchParams.get('secret') !== app1.state_secret) return J({ error: 'secret' }, 403);
     const b = await req.json().catch(() => ({}));
-    const enviar = b.modo === 'responder';
-    if (enviar) { const conf = (await c.queryObject`SELECT senha_hash FROM comando_config WHERE id=1`).rows[0] as any; if (conf?.senha_hash && await sha(String(b.senha || '')) !== conf.senha_hash) return J({ error: 'senha' }, 401); }
+    let auto: any = null;
+    if (b.modo === 'auto') {
+      auto = (await c.queryObject`SELECT ativo, estrelas, max_por_loja FROM shopee_avaliacao_auto WHERE id=1`).rows[0] as any;
+      if (!auto?.ativo) return J({ modo: 'auto', desligado: true });
+      b.estrelas = auto.estrelas; b.max = auto.max_por_loja; b.paginas = b.paginas || 5;
+    }
+    const enviar = b.modo === 'responder' || !!auto;
+    if (enviar && !auto) { const conf = (await c.queryObject`SELECT senha_hash FROM comando_config WHERE id=1`).rows[0] as any; if (conf?.senha_hash && await sha(String(b.senha || '')) !== conf.senha_hash) return J({ error: 'senha' }, 401); }
     const shops: string[] = Array.isArray(b.shops) && b.shops.length ? b.shops.map(String) : ['426417349', '704493455'];
     const estrelas: number[] = Array.isArray(b.estrelas) && b.estrelas.length ? b.estrelas.map(Number) : [4, 5];
     const max = Math.min(Number(b.max) || 300, 2000); const paginas = Math.min(Number(b.paginas) || 20, 100);
@@ -78,6 +85,6 @@ Deno.serve(async (req) => {
       }
       out.push(res);
     }
-    return J({ modo: enviar ? 'responder' : 'previa', estrelas, out });
+    return J({ modo: auto ? 'auto' : enviar ? 'responder' : 'previa', estrelas, out });
   } catch (e) { return J({ error: String(e).slice(0, 300) }, 500); } finally { await c.end(); }
 });
