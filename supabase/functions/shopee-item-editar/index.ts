@@ -1,6 +1,7 @@
 // shopee-item-editar: edita UM anúncio da Shopee — descrição, título e imagens. NÃO mexe em preço nem estoque.
 // POST ?secret=…  body {senha, shop, item_id, confirmar?, item_name?, description?, imagem_b64?, imagem_posicao?(0-8, padrão 1)}
 //  - imagem_b64 (jpg/png em base64) é enviada ao media_space e inserida na posição pedida (máx. 9 fotos; se lotar, sai a última).
+//  - imagem_substituir (0-8): em vez de inserir, a imagem nova TROCA a foto dessa posição (ex.: foto com medida errada).
 //  - description: respeita o tipo do anúncio (normal → description; extended → description_info com 1 bloco de texto).
 //  - sem confirmar = prévia (atual x novo). Log em shopee_item_edit_log.
 import { Client } from 'https://deno.land/x/postgres@v0.19.3/mod.ts';
@@ -39,7 +40,7 @@ Deno.serve(async (req) => {
       if (it.description_type === 'extended') { novo.description_type = 'extended'; novo.description_info = { extended_description: { field_list: [{ field_type: 'text', text: txt }] } }; }
       else novo.description = txt;
     }
-    if (b.confirmar !== true) return J({ modo: 'previa', antes, novo: { ...novo, imagem: b.imagem_b64 ? `inserir na posição ${b.imagem_posicao ?? 1}` : undefined } });
+    if (b.confirmar !== true) return J({ modo: 'previa', antes, novo: { ...novo, imagem: b.imagem_b64 ? (b.imagem_substituir !== undefined ? `substituir a foto da posição ${b.imagem_substituir} (${imgs[Number(b.imagem_substituir)] || 'inexistente'})` : `inserir na posição ${b.imagem_posicao ?? 1}`) : undefined } });
     let imagemNova: string | null = null;
     if (b.imagem_b64) {
       const bin = Uint8Array.from(atob(String(b.imagem_b64)), ch => ch.charCodeAt(0));
@@ -50,7 +51,10 @@ Deno.serve(async (req) => {
       imagemNova = d.response?.image_info?.image_id || d.response?.image_info_list?.[0]?.image_info?.image_id || null;
       if (!imagemNova) return J({ error: 'upload da imagem falhou', resp: d }, 502);
       const pos = Math.max(0, Math.min(8, Number(b.imagem_posicao ?? 1)));
-      const lista = imgs.slice(); lista.splice(pos, 0, imagemNova); novo.image = { image_id_list: lista.slice(0, 9) };
+      const lista = imgs.slice();
+      if (b.imagem_substituir !== undefined && Number(b.imagem_substituir) >= 0 && Number(b.imagem_substituir) < lista.length) lista[Number(b.imagem_substituir)] = imagemNova;
+      else lista.splice(pos, 0, imagemNova);
+      novo.image = { image_id_list: lista.slice(0, 9) };
     }
     const d = await call('/api/v2/product/update_item', '', novo);
     await c.queryObject(`CREATE TABLE IF NOT EXISTS shopee_item_edit_log (id bigserial primary key, shop_id text, item_id text, campos text, ok boolean, resposta text, antes jsonb, em timestamptz default now())`);
