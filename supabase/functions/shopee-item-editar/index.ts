@@ -3,6 +3,7 @@
 //  - imagem_b64 (jpg/png em base64) é enviada ao media_space e inserida na posição pedida (máx. 9 fotos; se lotar, sai a última).
 //  - imagem_substituir (0-8): em vez de inserir, a imagem nova TROCA a foto dessa posição (ex.: foto com medida errada).
 //  - description: respeita o tipo do anúncio (normal → description; extended → description_info com 1 bloco de texto).
+//  - modelos_sku:[{model_id, model_sku}] corrige o SKU de variações (v2.product.update_model). Só o SKU.
 //  - sem confirmar = prévia (atual x novo). Log em shopee_item_edit_log.
 import { Client } from 'https://deno.land/x/postgres@v0.19.3/mod.ts';
 const DB = Deno.env.get('SUPABASE_DB_URL')!;
@@ -39,6 +40,18 @@ Deno.serve(async (req) => {
       const txt = String(b.description).slice(0, 5000);
       if (it.description_type === 'extended') { novo.description_type = 'extended'; novo.description_info = { extended_description: { field_list: [{ field_type: 'text', text: txt }] } }; }
       else novo.description = txt;
+    }
+    if (Array.isArray(b.modelos_sku) && b.modelos_sku.length) {
+      const ml = await call('/api/v2/product/get_model_list', `item_id=${itemId}`);
+      const atuais = (ml.response?.model || []).map((m: any) => ({ model_id: m.model_id, model_sku: m.model_sku }));
+      const pedidos = b.modelos_sku.map((m: any) => ({ model_id: Number(m.model_id), model_sku: String(m.model_sku) }));
+      const invalid = pedidos.filter((m: any) => !atuais.find((a: any) => String(a.model_id) === String(m.model_id)));
+      if (invalid.length) return J({ error: 'model_id não pertence ao anúncio', invalid, atuais }, 400);
+      if (b.confirmar !== true) return J({ modo: 'previa', antes: atuais.filter((a: any) => pedidos.find((m: any) => String(m.model_id) === String(a.model_id))), novo: pedidos });
+      const d = await call('/api/v2/product/update_model', '', { item_id: itemId, model: pedidos });
+      await c.queryObject(`CREATE TABLE IF NOT EXISTS shopee_item_edit_log (id bigserial primary key, shop_id text, item_id text, campos text, ok boolean, resposta text, antes jsonb, em timestamptz default now())`);
+      await c.queryObject({ text: `INSERT INTO shopee_item_edit_log (shop_id,item_id,campos,ok,resposta,antes) VALUES ($1,$2,$3,$4,$5,$6)`, args: [sid, String(itemId), 'model_sku', !d.error, JSON.stringify(d).slice(0, 600), JSON.stringify(atuais)] });
+      return J({ ok: !d.error, erro: d.error ? { error: d.error, message: d.message } : undefined, resp: d.response, warning: d.warning });
     }
     if (b.confirmar !== true) return J({ modo: 'previa', antes, novo: { ...novo, imagem: b.imagem_b64 ? (b.imagem_substituir !== undefined ? `substituir a foto da posição ${b.imagem_substituir} (${imgs[Number(b.imagem_substituir)] || 'inexistente'})` : `inserir na posição ${b.imagem_posicao ?? 1}`) : undefined } });
     let imagemNova: string | null = null;
